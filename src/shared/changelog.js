@@ -11,6 +11,24 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.4.0',
+    date: '2026-11-30',
+    tr: [
+      'Çekiliş sekmesi eklendi: yayında yorumlara tek başına “katıl” yazan her farklı kullanıcı otomatik toplanıyor; süre bitince kazananlar eşit şansla ve tekrarsız seçiliyor',
+      'Çekiliş süresi 1–600 dakika arasında ayarlanıyor; sayaç çalışırken de değiştirilebiliyor, girilen süre geçen süreden kısa veya eşitse çekim anında yapılıyor',
+      '1–10 kazanan seçilebiliyor; başlangıç, son anonslar ve kazananlar sesli duyuruluyor, katılım yorumları normal TTS ile okunmuyor',
+      'Çekiliş durumu kalıcı: uygulama kapanıp açılsa da sayaç devam ediyor, süre kapalıyken bittiyse açılışta çekim yapılıyor',
+      'Canlı sekmede kompakt çekiliş sayacı; katılımcı listesi, kazananları tekrar okuma ve sıfırlama eklendi'
+    ],
+    en: [
+      'Added a Giveaway tab: every unique user who types “katıl” on its own in the live chat is collected automatically; when time is up, winners are picked at equal odds without duplicates',
+      'Giveaway duration can be set from 1 to 600 minutes; it can be changed while the countdown runs, and if the entered duration is less than or equal to the elapsed time the draw happens immediately',
+      'Choose 1–10 winners; the start, final countdowns and winners are announced by voice, while join comments are not read by the normal TTS',
+      'Giveaway state is persistent: the countdown continues after the app is closed and reopened, and if time ran out while closed the draw happens at startup',
+      'Compact giveaway counter on the Live tab, plus a participant list, re-reading the winners and resetting'
+    ]
+  },
+  {
     version: '1.3.3',
     date: '2026-11-25',
     tr: [

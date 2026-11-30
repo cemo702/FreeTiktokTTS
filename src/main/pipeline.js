@@ -34,6 +34,9 @@ export class Pipeline extends EventEmitter {
     this.timer = null;
     this.prefetchTimer = null;
     this.running = false;
+    // Anons (cekilis vb.) sirasinda yorum sesini bekletmek icin.
+    this.suspended = false;
+    this.heldAudio = null;    // { item, result, sampleRate }
     this.stats = {
       received: 0, spoken: 0, skipped: 0, dropped: 0, errors: 0,
       lastLatencyMs: null, avgLatencyMs: null,
@@ -74,10 +77,62 @@ export class Pipeline extends EventEmitter {
 
   pause() {
     this.running = false;
+    this.heldAudio = null;
     clearTimeout(this.timer);
     this.timer = null;
     clearTimeout(this.prefetchTimer);
     this.prefetchTimer = null;
+  }
+
+  /**
+   * Anons sirasinda yorum sesini bekletir. Kuyruk korunur: yeni konusma
+   * baslatilmaz; sentezi tamamlanan yorum sesi anons bitene kadar tutulur.
+   */
+  suspend() {
+    this.suspended = true;
+    clearTimeout(this.timer);
+    this.timer = null;
+    clearTimeout(this.prefetchTimer);
+    this.prefetchTimer = null;
+  }
+
+  /** Anons bitti: bekletilen yorum sesi varsa hemen oynat, yoksa devam et. */
+  resume() {
+    this.suspended = false;
+    const held = this.heldAudio;
+    this.heldAudio = null;
+
+    if (!held) {
+      // Anons, calan yorumu kesti: bitis zamanini simdiye cek ki sonraki
+      // yorum kesilen yorumun tahmini suresi kadar beklemesin.
+      this.queue.noteCut(Date.now());
+      this.#pump();
+      return;
+    }
+
+    const { item, result, sampleRate } = held;
+    this.stats.spoken += 1;
+    this.#recordLatency(Date.now() - item.enqueuedAt);
+    if (typeof result.firstMs === 'number') {
+      this.stats.lastSynthMs = Math.round(result.firstMs);
+      const prev = this.stats.avgSynthMs;
+      this.stats.avgSynthMs = prev === null || prev === undefined
+        ? this.stats.lastSynthMs
+        : Math.round(prev * 0.7 + this.stats.lastSynthMs * 0.3);
+    }
+    this.emit('speech-audio', {
+      queueId: item.id,
+      pcm: result.pcm,
+      sampleRate,
+      durationSec: result.durationSec,
+      synthFirstMs: result.firstMs,
+      beep: item.beep,
+      text: item.text,
+      lang: item.lang
+    });
+    const estimatedEnd = Date.now() + (result.durationSec ?? 0) * 1000;
+    this.queue.noteEnd(estimatedEnd);
+    this.#scheduleNext(estimatedEnd + (this.getSettings().gapSilenceMs ?? 120));
   }
 
   /** Bir yorumu alir ve degerlendirir. */
@@ -168,6 +223,7 @@ export class Pipeline extends EventEmitter {
   clearQueue() {
     const removed = this.queue.clear();
     this.prefetched = null;
+    this.heldAudio = null;
     this.emit('queue-cleared', { removed });
     return removed;
   }
@@ -197,7 +253,7 @@ export class Pipeline extends EventEmitter {
 
   /** Kuyrugu isler: gerekirse onceden sentezle, sonra oynat. */
   async #pump() {
-    if (this.current || !this.running) return;
+    if (this.current || !this.running || this.suspended) return;
 
     const now = Date.now();
     if (this.queue.canSpeakAt(now) > now) {
@@ -224,6 +280,12 @@ export class Pipeline extends EventEmitter {
     try {
       const { result, sampleRate } = await entry.promise;
       if (this.current?.cancelled) return;
+      // Anons basladi: sentezlenen sesi anons bitene kadar tut (kaybolmasin).
+      if (this.suspended) {
+        this.heldAudio = { item, result, sampleRate };
+        this.current = null;
+        return;
+      }
       this.stats.spoken += 1;
       this.#recordLatency(Date.now() - item.enqueuedAt);
       // Saf sentez sÃ¼resi (kuyruk beklemesi hariÃ§)
@@ -284,7 +346,7 @@ export class Pipeline extends EventEmitter {
 
   /** Siradaki yorumu onceden sentezle (ses calarken hazir olsun). */
   prefetchNext() {
-    if (!this.running || this.prefetched) return;
+    if (!this.running || this.suspended || this.prefetched) return;
     const item = this.queue.peek(Date.now());
     if (!item) return;
     this.prefetched = { item, promise: this.#synthesize(item) };
@@ -295,6 +357,7 @@ export class Pipeline extends EventEmitter {
   }
 
   #scheduleNext(at) {
+    if (this.suspended) return;
     clearTimeout(this.timer);
     const delay = Math.max(0, at - Date.now());
     this.timer = setTimeout(() => {

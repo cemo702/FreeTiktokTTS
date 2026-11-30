@@ -41,6 +41,12 @@ export const DEFAULTS = {
   historyEnabled: true,
   historyMaxEntries: 100_000,
 
+  // Cekilis (1000. abone vb.)
+  giveawayTitle: '',
+  giveawayDurationMin: 5,
+  giveawayWinners: 1,
+  giveawayAnnounce: true,
+
   // Filtreler
   profanityFilterEnabled: true,
   profanityAction: 'mask', // mask | stars | beep | skip
@@ -89,12 +95,15 @@ const NUMERIC = {
   userCooldownSec: [0, 3600],
   duplicateWindowSec: [0, 3600],
   gapSilenceMs: [0, 2000],
-  historyMaxEntries: [1000, 1_000_000]
+  historyMaxEntries: [1000, 1_000_000],
+  giveawayDurationMin: [1, 600],
+  giveawayWinners: [1, 10]
 };
 const BOOLEANS = [
   'autoReconnect', 'readGifts', 'enabled', 'speakUsername', 'blockProfanityUsers',
   'whitelistOnly', 'ignoreOwn', 'readShortComments', 'onlyTurkish', 'profanityFilterEnabled',
-  'autoStart', 'queueAll', 'englishRouting', 'keepBothEngines', 'historyEnabled'
+  'autoStart', 'queueAll', 'englishRouting', 'keepBothEngines', 'historyEnabled',
+  'giveawayAnnounce'
 ];
 const ARRAYS = ['profanityWords', 'regexRules', 'blockedUsers', 'allowedUsers', 'giftWords'];
 const ENUMS = {

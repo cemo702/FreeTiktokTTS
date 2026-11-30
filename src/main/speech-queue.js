@@ -120,6 +120,17 @@ export class SpeechQueue {
     this.timestamps[this.timestamps.length - 1] = Math.max(last, at);
   }
 
+  /**
+   * Anons nedeniyle yarida kesilen konusmanin bitis zamanini simdiye cek.
+   * Aksi halde kesilen uzun yorumun tahmini bitisi, sonraki yorumu gereksiz
+   * yere geciktirir.
+   */
+  noteCut(now = Date.now()) {
+    if (!this.timestamps.length) return;
+    const last = this.timestamps[this.timestamps.length - 1];
+    this.timestamps[this.timestamps.length - 1] = Math.min(last, now);
+  }
+
   remove(id) {
     const index = this.items.findIndex((i) => i.id === id);
     if (index === -1) return false;

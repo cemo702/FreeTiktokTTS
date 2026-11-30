@@ -9,6 +9,7 @@
 <body>
   <nav class="tabs">
     <button class="tab-btn active" data-tab="live" data-i18n="tab.live">Yayın</button>
+    <button class="tab-btn" data-tab="giveaway" data-i18n="tab.giveaway">Çekiliş</button>
     <button class="tab-btn" data-tab="settings" data-i18n="tab.settings">Settings</button>
     <button class="tab-btn" data-tab="about" data-i18n="about.title">Hakkında</button>
     <button class="voice-chip" id="voiceChip" title="Aktif ses"></button>
@@ -70,6 +71,18 @@
         </section>
 
         <aside class="panel side-panel">
+          <section class="block giveaway-mini">
+            <div class="gw-mini-head">
+              <h3 data-i18n="giveaway.title">Çekiliş</h3>
+              <span id="gwMiniStatus" class="gw-pill"></span>
+            </div>
+            <div class="gw-mini-row">
+              <span class="gw-mini-time" id="gwMiniTime">05:00</span>
+              <span class="gw-mini-count"><b id="gwMiniCount">0</b> <span data-i18n="giveaway.participantsShort">katılımcı</span></span>
+              <button id="btnGwOpen" class="ghost" data-i18n="giveaway.open">Aç</button>
+            </div>
+          </section>
+
           <section class="block">
             <h3 data-i18n="section.connection">Bağlantı</h3>
             <div class="toggle-row">
@@ -253,7 +266,80 @@
       </footer>
     </section>
 
-    <!-- ========================== SEKME 2: SETTINGS ========================== -->
+    <!-- ========================== SEKME 2: CEKILIS ========================== -->
+    <section class="tab-panel" id="tab-giveaway">
+      <div class="settings-wrap giveaway-wrap">
+        <div class="tab-col">
+          <section class="card">
+            <h3 data-i18n="giveaway.title">Çekiliş</h3>
+            <label class="field">
+              <span data-i18n="giveaway.name">Çekiliş adı</span>
+              <input id="gwTitle" type="text" maxlength="80" data-i18n-placeholder="giveaway.namePlaceholder" />
+            </label>
+            <div class="grid-2">
+              <div class="field">
+                <span data-i18n="giveaway.duration">Toplam süre (dk)</span>
+                <div class="gw-duration-row">
+                  <button type="button" id="gwDurationMinus" class="ghost gw-step" aria-label="−">−</button>
+                  <input id="gwDuration" type="number" min="1" max="600" step="1" value="5" />
+                  <button type="button" id="gwDurationPlus" class="ghost gw-step" aria-label="+">+</button>
+                </div>
+              </div>
+              <label class="field">
+                <span data-i18n="giveaway.winners">Kazanan sayısı</span>
+                <input id="gwWinners" type="number" min="1" max="10" step="1" value="1" />
+              </label>
+            </div>
+            <div class="gw-chips" id="gwDurationChips">
+              <button type="button" data-min="1">1</button>
+              <button type="button" data-min="5">5</button>
+              <button type="button" data-min="10">10</button>
+              <button type="button" data-min="15">15</button>
+              <button type="button" data-min="30">30</button>
+              <button type="button" data-min="60">60</button>
+              <button type="button" data-min="120">120</button>
+              <button type="button" data-min="300">300</button>
+              <button type="button" data-min="600">600</button>
+            </div>
+            <div class="gw-actions">
+              <button id="btnGwStart" class="primary" data-i18n="giveaway.start">Çekilişi başlat</button>
+              <button id="btnGwCancel" class="ghost" disabled data-i18n="giveaway.cancel">İptal</button>
+              <button id="btnGwDraw" class="ghost" disabled data-i18n="giveaway.drawNow">Şimdi çek</button>
+              <button id="btnGwReset" class="ghost" data-i18n="giveaway.reset">Sıfırla</button>
+            </div>
+            <div class="gw-clock">
+              <div id="gwCountdown" class="gw-countdown">05:00</div>
+              <div class="gw-clock-meta">
+                <span id="gwStatus" class="gw-pill"></span>
+                <span><b id="gwParticipantCount">0</b> <span data-i18n="giveaway.participantsShort">katılımcı</span></span>
+              </div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="gwAnnounce" checked />
+              <span class="switch" aria-hidden="true"></span>
+              <span class="toggle-text" data-i18n="giveaway.announce">Sesli anonslar</span>
+            </label>
+            <p class="note" data-i18n="giveaway.note"></p>
+          </section>
+        </div>
+
+        <div class="tab-col">
+          <section class="card">
+            <h3><span data-i18n="giveaway.participants">Katılımcılar</span> <span id="gwParticipantsTitle" class="hint"></span></h3>
+            <div id="gwParticipants" class="gw-list"></div>
+          </section>
+          <section class="card">
+            <h3 data-i18n="giveaway.winnersTitle">Kazananlar</h3>
+            <div id="gwWinnersList" class="gw-list gw-winners"></div>
+            <div class="row-actions-inline">
+              <button id="btnGwAnnounceWinners" class="ghost" disabled data-i18n="giveaway.announceWinners">Kazananları tekrar oku</button>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================== SEKME 3: SETTINGS ========================== -->
     <section class="tab-panel" id="tab-settings">
       <div class="settings-wrap">
         <div class="tab-col">

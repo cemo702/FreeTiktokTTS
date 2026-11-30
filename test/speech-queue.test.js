@@ -94,6 +94,19 @@ test('noteEnd: bosluk onceki yorumun BITISinden sayilir', () => {
   assert.ok(q.peek(17_100), 'bitis + 2.1 sn sonra okunmali');
 });
 
+test('noteCut: anonsla kesilen konusma sonraki yorumu geciktirmez', () => {
+  const q = new SpeechQueue({ ...opts, maxPerMinute: 100, minGapMs: 500 });
+  q.push({ text: 'uzun yorum', userId: 'u1', enqueuedAt: 1000 });
+  q.push({ text: 'sonraki', userId: 'u2', enqueuedAt: 1000 });
+  q.take(10_000);
+  q.noteEnd(40_000);
+  assert.equal(q.peek(15_000), null, 'kesilmeden once bitis beklenir');
+
+  q.noteCut(15_000);
+  assert.equal(q.peek(15_100), null, 'minGap hala gecerli');
+  assert.ok(q.peek(15_500), 'anons bitince yorum hemen okunabilir');
+});
+
 test('minGapMs: iki konusma arasi bekleme', () => {
   const q = new SpeechQueue({ ...opts, maxPerMinute: 100, minGapMs: 500 });
   q.push({ text: 'a', userId: 'u1', enqueuedAt: 1000 });

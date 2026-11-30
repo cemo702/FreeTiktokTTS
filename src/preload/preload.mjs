@@ -40,6 +40,17 @@ contextBridge.exposeInMainWorld('api', {
   restartForUpdate: () => ipcRenderer.invoke(IPC.UPDATE_RESTART),
   onUpdate: on(IPC.EVT_UPDATE),
 
+  // Cekilis
+  getGiveaway: () => ipcRenderer.invoke(IPC.GIVEAWAY_STATE),
+  giveawayStart: () => ipcRenderer.invoke(IPC.GIVEAWAY_START),
+  giveawayCancel: () => ipcRenderer.invoke(IPC.GIVEAWAY_CANCEL),
+  giveawayDraw: () => ipcRenderer.invoke(IPC.GIVEAWAY_DRAW),
+  giveawayReset: () => ipcRenderer.invoke(IPC.GIVEAWAY_RESET),
+  giveawayRemove: (key) => ipcRenderer.invoke(IPC.GIVEAWAY_REMOVE, key),
+  giveawayAnnounceWinners: () => ipcRenderer.invoke(IPC.GIVEAWAY_ANNOUNCE_WINNERS),
+  onGiveaway: on(IPC.EVT_GIVEAWAY),
+  onGiveawayJoin: on(IPC.EVT_GIVEAWAY_JOIN),
+
   // Ses yonetimi
   getVoices: () => ipcRenderer.invoke(IPC.VOICE_INSTALLED),
   getCatalog: (refresh) => ipcRenderer.invoke(IPC.VOICE_CATALOG, refresh),

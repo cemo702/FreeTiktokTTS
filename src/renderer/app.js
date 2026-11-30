@@ -25,7 +25,8 @@ const state = {
   englishVoiceId: null,
   catalog: { entries: [] },
   catalogFilters: { search: '', language: '', quality: '', onlyInstalled: false },
-  installing: new Map() // id -> { percent, phase, speed }
+  installing: new Map(), // id -> { percent, phase, speed }
+  giveaway: null
 };
 
 /* ------------------------------------------------------------------ */
@@ -225,6 +226,76 @@ function bindSettings() {
   $('stripBrackets').addEventListener('change', () => {
     api.setSettings({ cleanup: { ...(state.settings?.cleanup ?? {}), stripBrackets: $('stripBrackets').checked } });
   });
+
+  /* --- cekilis --- */
+  let giveawayTitleTimer = null;
+  const saveGiveawayTitle = (immediate = false) => {
+    clearTimeout(giveawayTitleTimer);
+    const value = ($('gwTitle').value || '').trim();
+    if (immediate) {
+      api.setSettings({ giveawayTitle: value });
+      return;
+    }
+    giveawayTitleTimer = setTimeout(() => api.setSettings({ giveawayTitle: value }), 400);
+  };
+  $('gwTitle').addEventListener('input', () => saveGiveawayTitle());
+  $('gwTitle').addEventListener('change', () => saveGiveawayTitle(true));
+  $('gwTitle').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); saveGiveawayTitle(true); $('gwTitle').blur(); }
+  });
+
+  const saveDuration = (raw) => {
+    const minutes = Math.min(600, Math.max(1, Math.round(Number(raw) || 0)));
+    $('gwDuration').value = String(minutes);
+    renderDurationChips();
+    api.setSettings({ giveawayDurationMin: minutes });
+  };
+  const stepDuration = (delta) => {
+    const current = Math.round(Number($('gwDuration').value) || state.settings?.giveawayDurationMin || 5);
+    saveDuration(current + delta);
+  };
+  $('gwDuration').addEventListener('input', () => {
+    const raw = $('gwDuration').value.trim();
+    const minutes = Math.round(Number(raw));
+    if (!raw || !Number.isFinite(minutes) || minutes < 1 || minutes > 600) return;
+    api.setSettings({ giveawayDurationMin: minutes });
+    renderDurationChips();
+  });
+  $('gwDuration').addEventListener('change', () => saveDuration($('gwDuration').value));
+  $('gwDurationMinus').addEventListener('click', () => stepDuration(-1));
+  $('gwDurationPlus').addEventListener('click', () => stepDuration(1));
+  $('gwDurationChips').addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-min]');
+    if (button) saveDuration(button.dataset.min);
+  });
+
+  $('gwWinners').addEventListener('change', () => {
+    const winners = Math.min(10, Math.max(1, Math.round(Number($('gwWinners').value) || 1)));
+    $('gwWinners').value = String(winners);
+    api.setSettings({ giveawayWinners: winners });
+  });
+  $('gwAnnounce').addEventListener('change', () => {
+    api.setSettings({ giveawayAnnounce: $('gwAnnounce').checked });
+  });
+
+  $('btnGwStart').addEventListener('click', async () => {
+    await initAudio();
+    const result = await api.giveawayStart();
+    if (!result?.ok && result?.error) setLog(result.error, 'error');
+  });
+  $('btnGwCancel').addEventListener('click', () => api.giveawayCancel());
+  $('btnGwDraw').addEventListener('click', async () => {
+    await api.giveawayDraw();
+  });
+  $('btnGwReset').addEventListener('click', async () => {
+    if (!window.confirm(t('giveaway.confirmReset'))) return;
+    await api.giveawayReset();
+  });
+  $('btnGwAnnounceWinners').addEventListener('click', async () => {
+    await initAudio();
+    await api.giveawayAnnounceWinners();
+  });
+  $('btnGwOpen').addEventListener('click', () => switchTab('giveaway'));
 }
 
 function toggleProfanityUI(enabled) {
@@ -249,7 +320,10 @@ function trackActiveControl() {
 /** Ayar formunu doldurur; su an kullaniciyla ugrasilan alana dokunmaz. */
 function setField(id, value) {
   const el = $(id);
-  if (el && el !== activeControl) el.value = value;
+  if (!el) return;
+  // Kullanici alani duzenlerken gelen ayar yankisi yazdiklarini ezmesin.
+  if (el === activeControl || el === document.activeElement) return;
+  el.value = value;
 }
 
 function fillSettings(settings) {
@@ -285,6 +359,14 @@ function fillSettings(settings) {
   $('stripBrackets').checked = settings.cleanup?.stripBrackets !== false;
   $('profanityFilterEnabled').checked = settings.profanityFilterEnabled !== false;
   toggleProfanityUI(settings.profanityFilterEnabled !== false);
+
+  // Cekilis ayarlari
+  setField('gwTitle', settings.giveawayTitle ?? '');
+  setField('gwDuration', String(settings.giveawayDurationMin ?? 5));
+  setField('gwWinners', String(settings.giveawayWinners ?? 1));
+  $('gwAnnounce').checked = settings.giveawayAnnounce !== false;
+  renderDurationChips();
+  renderGiveaway();
 
   const recentlyChanged = performance.now() - lastVolumeChangeAt < 900;
   if (!recentlyChanged) applyVolume(settings.volumePercent ?? 100, { save: false });
@@ -329,6 +411,7 @@ function renderComments() {
     if (c.status === 'queued') badges.push(`<span class="badge">${escapeHtml(t('badge.queue', { n: c.position ?? '?' }))}</span>`);
     if (c.status === 'speaking') badges.push(`<span class="badge">${escapeHtml(t('badge.speaking'))}</span>`);
     if (c.status === 'spoken') badges.push(`<span class="badge">${escapeHtml(t('badge.spoken'))}</span>`);
+    if (c.status === 'joined') badges.push(`<span class="badge">${escapeHtml(t('giveaway.joinedBadge'))}</span>`);
     if (c.status === 'skipped' && c.reason) badges.push(`<span class="badge reason">${escapeHtml(t(`reason.${c.reason}`))}</span>`);
 
     const actions = [];
@@ -400,7 +483,7 @@ function exitHistoryMode() {
 function renderQueue(snapshot) {
   const items = snapshot.queue ?? [];
   if (!items.length) {
-    $('queueList').innerHTML = `<div class="queue-item"><span class="txt" style="color:var(--muted)">${escapeHtml(t('queue.empty'))}</span></div>`;
+    $('queueList').innerHTML = `<div class="queue-item"><span class="txt muted">${escapeHtml(t('queue.empty'))}</span></div>`;
     return;
   }
   $('queueList').innerHTML = items.slice(0, 12).map((item, index) => `
@@ -410,6 +493,127 @@ function renderQueue(snapshot) {
       <button data-act="now" data-id="${item.id}">${escapeHtml(t('action.now'))}</button>
       <button data-act="drop" data-id="${item.id}">${escapeHtml(t('action.drop'))}</button>
     </div>`).join('');
+}
+
+/* ------------------------------------------------------------------ */
+/* cekilis                                                              */
+/* ------------------------------------------------------------------ */
+const GW_STATUS_KEYS = {
+  idle: 'giveaway.status.idle',
+  running: 'giveaway.status.running',
+  finished: 'giveaway.status.finished'
+};
+
+function formatCountdown(totalSec) {
+  const s = Math.max(0, Math.ceil(Number(totalSec) || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
+}
+
+function giveawayState() {
+  return state.giveaway ?? {
+    status: 'idle',
+    durationMin: state.settings?.giveawayDurationMin ?? 5,
+    winnersCount: state.settings?.giveawayWinners ?? 1,
+    participants: [],
+    winners: [],
+    participantCount: 0
+  };
+}
+
+function currentRemainingSec(gw) {
+  if (gw.status !== 'running' || !gw.endsAt) return 0;
+  return Math.max(0, Math.ceil((gw.endsAt - Date.now()) / 1000));
+}
+
+function renderDurationChips() {
+  const value = Number($('gwDuration')?.value ?? state.settings?.giveawayDurationMin ?? 5);
+  for (const btn of $('gwDurationChips')?.querySelectorAll('button[data-min]') ?? []) {
+    btn.classList.toggle('active', Number(btn.dataset.min) === value);
+  }
+}
+
+function renderGiveawayPeople() {
+  const gw = giveawayState();
+  const participants = gw.participants ?? [];
+  const winners = gw.winners ?? [];
+
+  $('gwParticipantsTitle').textContent = `(${gw.participantCount ?? participants.length})`;
+  const listEl = $('gwParticipants');
+  const listScroll = listEl.scrollTop;
+  listEl.innerHTML = participants.length
+    ? participants.map((p, i) => `
+      <div class="gw-person">
+        <span class="idx">${i + 1}</span>
+        <span class="name">@${escapeHtml(p.userName || p.userId || 'anon')}</span>
+        <button type="button" data-act="gw-remove" data-key="${escapeHtml(p.key ?? p.userId ?? p.userName ?? '')}">${escapeHtml(t('giveaway.remove'))}</button>
+      </div>`).join('')
+    : `<div class="gw-empty">${escapeHtml(t('giveaway.emptyParticipants'))}</div>`;
+  listEl.scrollTop = listScroll;
+
+  $('gwWinnersList').innerHTML = winners.length
+    ? winners.map((w, i) => `
+      <div class="gw-person winner">
+        <span class="idx">${i + 1}</span>
+        <span class="name">@${escapeHtml(w.userName || w.userId || 'anon')}</span>
+      </div>`).join('')
+    : `<div class="gw-empty">${escapeHtml(t('giveaway.emptyWinners'))}</div>`;
+}
+
+function renderGiveaway() {
+  const gw = giveawayState();
+  const status = gw.status ?? 'idle';
+  const remaining = status === 'running'
+    ? currentRemainingSec(gw)
+    : (status === 'idle' ? (gw.durationMin ?? 5) * 60 : 0);
+
+  $('gwCountdown').textContent = formatCountdown(remaining);
+  $('gwCountdown').classList.toggle('finished', status === 'finished');
+  $('gwStatus').textContent = t(GW_STATUS_KEYS[status] ?? GW_STATUS_KEYS.idle);
+  $('gwStatus').className = `gw-pill ${status}`;
+  $('gwParticipantCount').textContent = gw.participantCount ?? (gw.participants ?? []).length;
+
+  $('btnGwStart').disabled = status === 'running';
+  $('btnGwCancel').disabled = status !== 'running';
+  $('btnGwDraw').disabled = status !== 'running';
+  $('btnGwReset').disabled = status === 'running';
+  $('btnGwAnnounceWinners').disabled = !(gw.winners ?? []).length;
+
+  renderGiveawayPeople();
+  renderGiveawayMini(gw);
+  renderDurationChips();
+}
+
+function renderGiveawayMini(gw) {
+  const status = gw.status ?? 'idle';
+  const remaining = status === 'running'
+    ? currentRemainingSec(gw)
+    : (status === 'idle' ? (gw.durationMin ?? 5) * 60 : 0);
+  $('gwMiniTime').textContent = formatCountdown(remaining);
+  $('gwMiniStatus').textContent = t(GW_STATUS_KEYS[status] ?? GW_STATUS_KEYS.idle);
+  $('gwMiniStatus').className = `gw-pill ${status}`;
+  $('gwMiniCount').textContent = gw.participantCount ?? (gw.participants ?? []).length;
+}
+
+function tickGiveawayClock() {
+  const gw = state.giveaway;
+  if (!gw || gw.status !== 'running') return;
+  const remaining = currentRemainingSec(gw);
+  $('gwCountdown').textContent = formatCountdown(remaining);
+  $('gwMiniTime').textContent = formatCountdown(remaining);
+}
+
+function mergeGiveaway(payload) {
+  if (!payload) return;
+  if (payload.full || !state.giveaway) {
+    state.giveaway = payload;
+  } else {
+    state.giveaway = { ...state.giveaway, ...payload };
+  }
+  renderGiveaway();
 }
 
 /* ------------------------------------------------------------------ */
@@ -700,6 +904,22 @@ function wireMainEvents() {
   });
 
   api.onLog((entry) => setLog(entry.message, entry.level === 'error' ? 'error' : 'info'));
+  api.onGiveaway((payload) => mergeGiveaway(payload));
+  api.onGiveawayJoin((e) => {
+    if (state.giveaway) {
+      const list = state.giveaway.participants ?? (state.giveaway.participants = []);
+      if (e.participant && !list.some((p) => p.key === e.participant.key)) list.push(e.participant);
+      state.giveaway.participantCount = e.count ?? list.length;
+      renderGiveaway();
+    }
+    addComment({
+      id: `gw-${e.participant?.key ?? Date.now()}`,
+      userId: e.participant?.userId,
+      userName: e.participant?.userName,
+      text: e.text ?? '',
+      status: 'joined'
+    });
+  });
   api.onSettings((settings) => {
     const dilDegisti = settings.uiLanguage !== state.settings?.uiLanguage;
     state.settings = settings;
@@ -981,6 +1201,10 @@ function wireControls() {
       await api.blockUser(user);
       setLog(t('log.blocked', { user }));
     }
+    if (act === 'gw-remove') {
+      const result = await api.giveawayRemove(button.dataset.key);
+      if (result?.state) mergeGiveaway(result.state);
+    }
   });
 
   document.addEventListener('keydown', (event) => {
@@ -1072,6 +1296,7 @@ function relocalize() {
   }
   renderComments();
   renderQueue(state.snapshot ?? { queue: [] });
+  renderGiveaway();
   renderChangelog();
   if (state.appVersion) $('aboutVersion').textContent = t('about.versionLabel', { version: state.appVersion });
   if (state.sourceStatus) {
@@ -1096,6 +1321,8 @@ async function boot() {
   bindSettings();
   wireMainEvents();
   fillSettings(state0.settings);
+  state.giveaway = state0.giveaway ?? null;
+  renderGiveaway();
   renderComments();
   renderLanguageOptions();
   renderChangelog();
@@ -1143,6 +1370,8 @@ async function boot() {
     if (audio.ctx?.state === 'suspended') audio.resume().catch(() => {});
     else drainPendingAudio();
   }, 2_000);
+
+  setInterval(tickGiveawayClock, 1_000);
 }
 
 boot();

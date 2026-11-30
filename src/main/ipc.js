@@ -28,6 +28,15 @@ export const IPC = {
   UPDATE_CHECK: 'update:check',
   UPDATE_RESTART: 'update:restart',
 
+  // Cekilis
+  GIVEAWAY_STATE: 'giveaway:state',
+  GIVEAWAY_START: 'giveaway:start',
+  GIVEAWAY_CANCEL: 'giveaway:cancel',
+  GIVEAWAY_DRAW: 'giveaway:draw',
+  GIVEAWAY_RESET: 'giveaway:reset',
+  GIVEAWAY_REMOVE: 'giveaway:remove',
+  GIVEAWAY_ANNOUNCE_WINNERS: 'giveaway:announce-winners',
+
   // Ses yonetimi (Settings sekmesi)
   VOICE_INSTALLED: 'voice:installed',
   VOICE_CATALOG: 'voice:catalog',
@@ -57,7 +66,9 @@ export const IPC = {
   EVT_SETTINGS: 'evt:settings',
   EVT_UPDATE: 'evt:update',
   EVT_VOICE_PROGRESS: 'evt:voice-progress',
-  EVT_VOICES_CHANGED: 'evt:voices-changed'
+  EVT_VOICES_CHANGED: 'evt:voices-changed',
+  EVT_GIVEAWAY: 'evt:giveaway',
+  EVT_GIVEAWAY_JOIN: 'evt:giveaway-join'
 };
 
 export default IPC;

@@ -17,6 +17,8 @@ import { TikTokSource } from './tiktok-source.js';
 import { Pipeline } from './pipeline.js';
 import { CommentStore } from './comment-store.js';
 import { VoiceManager, formatBytes } from './voice-manager.js';
+import { Giveaway, isJoinComment } from './giveaway.js';
+import { Announcer } from './announcer.js';
 import { createTranslator, resolveLanguage } from '../shared/i18n.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -95,6 +97,10 @@ class App {
     this.englishUnloadTimer = null;
     this.pipeline = null;
     this.store = null;
+    this.giveaway = null;
+    this.announcer = null;
+    this.giveawayTimer = null;
+    this.giveawayAnnounceTimer = null;
     this.pendingComments = new Map(); // queueId -> yorum kaydi (nihai statuyle yazilir)
     this.voices = null;
     this.updateStatus = null; // {state: latest|downloading|ready|error, version?, percent?}
@@ -121,7 +127,7 @@ class App {
   async init() {
     this.#createWindow();
 
-    this.source.on('comment', (comment) => this.pipeline?.ingest(comment));
+    this.source.on('comment', (comment) => this.#handleComment(comment));
     this.source.on('event', (event) => this.pipeline?.ingest(event));
     this.source.on('log', (message) => this.#logRaw(message));
     this.source.on('status', (status) => this.#send(IPC.EVT_STATUS, status));
@@ -151,6 +157,7 @@ class App {
     });
     void this.store.trim(); // acilista bir kez: tavan astiysa en yenileri tut
 
+    this.#initGiveaway();
     this.#wirePipelineEvents();
     this.#wireIpc();
     this.#initUpdater();
@@ -404,7 +411,6 @@ async #applyVoice(voice, { announce = true } = {}) {
   #wirePipelineEvents() {
     const p = this.pipeline;
     const forward = (channel) => (payload) => this.#send(channel, payload);
-
     p.on('comment-queued', (e) => {
       forward(IPC.EVT_COMMENT_QUEUED)(e);
       // Nihai statu sonradan belli olur: speech-audio -> spoken, silme -> dropped
@@ -451,6 +457,182 @@ async #applyVoice(voice, { announce = true } = {}) {
     });
   }
 
+  /* ------------------------------- cekilis ------------------------------- */
+
+  #initGiveaway() {
+    this.giveaway = new Giveaway({
+      file: path.join(app.getPath('userData'), 'giveaway.json')
+    });
+    this.giveaway.configure({
+      title: this.settings.giveawayTitle,
+      durationMin: this.settings.giveawayDurationMin,
+      winnersCount: this.settings.giveawayWinners
+    });
+
+    this.announcer = new Announcer({
+      t: (key, vars) => this.#t(key, vars),
+      synthesize: (text) => this.#synthesizeAnnouncement(text),
+      send: (payload) => this.#send(IPC.EVT_SPEECH_AUDIO, payload),
+      suspend: () => this.pipeline?.suspend(),
+      resume: () => this.pipeline?.resume(),
+      log: (err) => this.#log('log.announceFailed', { message: err.message }, 'error')
+    });
+
+    const g = this.giveaway;
+    g.on('started', (state) => {
+      this.#send(IPC.EVT_GIVEAWAY, { ...state, full: true });
+      this.#announce('giveaway.tts.started', {
+        title: state.title || this.#t('giveaway.defaultTitle'),
+        minutes: state.durationMin,
+        winners: state.winnersCount
+      });
+    });
+    g.on('changed', (state) => this.#send(IPC.EVT_GIVEAWAY, state));
+    g.on('countdown', ({ seconds }) => this.#announce('giveaway.tts.countdown', { seconds }));
+    g.on('duration-changed', () => {
+      // Sure kutusu yazarken her tus vurusunda anons etmemek icin geciktir:
+      // yalnizca son deger bir kez duyurulur, durum yine aninda guncellenir.
+      clearTimeout(this.giveawayAnnounceTimer);
+      this.giveawayAnnounceTimer = setTimeout(() => {
+        this.giveawayAnnounceTimer = null;
+        if (this.giveaway?.status !== 'running') return;
+        this.#announce('giveaway.tts.durationChanged', {
+          minutes: this.giveaway.durationMin,
+          remaining: this.#formatRemaining(this.giveaway.remainingSec())
+        });
+      }, 700);
+      this.giveawayAnnounceTimer.unref?.();
+    });
+    g.on('finished', (state) => {
+      clearTimeout(this.giveawayAnnounceTimer);
+      this.giveawayAnnounceTimer = null;
+      this.announcer?.clear(); // bekleyen "son saniyeler" kazanan anonsunu geciktirmesin
+      this.#send(IPC.EVT_GIVEAWAY, { ...state, full: true });
+      this.#announceFinished(state);
+    });
+    g.on('cancelled', (state) => {
+      clearTimeout(this.giveawayAnnounceTimer);
+      this.giveawayAnnounceTimer = null;
+      this.announcer?.clear();
+      this.#send(IPC.EVT_GIVEAWAY, { ...state, full: true });
+    });
+    g.on('reset', (state) => {
+      clearTimeout(this.giveawayAnnounceTimer);
+      this.giveawayAnnounceTimer = null;
+      this.announcer?.clear();
+      this.#send(IPC.EVT_GIVEAWAY, { ...state, full: true });
+    });
+
+    // Uygulama kapaliyken suresi bittiyse acilista cekim yapilir.
+    const resumed = g.resume();
+    this.#send(IPC.EVT_GIVEAWAY, { ...resumed, full: true });
+
+    this.giveawayTimer = setInterval(() => g.tick(), 1000);
+    this.giveawayTimer.unref?.();
+  }
+
+  /**
+   * Yorum akisi: cekilis acikken "katil" yorumlari normal TTS'e girmez,
+   * yalnizca katilimci listesine eklenir. Digerleri is hattina gider.
+   */
+  #handleComment(comment) {
+    if (this.giveaway?.status === 'running' && isJoinComment(comment?.text)) {
+      if (!this.#isGiveawayIgnored(comment)) {
+        const result = this.giveaway.join(comment);
+        if (result.accepted) {
+          this.#send(IPC.EVT_GIVEAWAY_JOIN, {
+            participant: result.participant,
+            count: this.giveaway.participants.length,
+            text: String(comment.text ?? ''),
+            at: Date.now()
+          });
+        }
+      }
+      return;
+    }
+    this.pipeline?.ingest(comment);
+  }
+
+  /** Kendi hesabi, engellenenler ve beyaz liste disi cekilise katilamaz. */
+  #isGiveawayIgnored(comment) {
+    const id = String(comment?.userId ?? '').trim().toLocaleLowerCase('tr');
+    const name = String(comment?.userName ?? '').trim().toLocaleLowerCase('tr');
+    const own = String(this.settings.ownUserId ?? '').trim().toLocaleLowerCase('tr');
+    const streamer = String(this.settings.username ?? '').trim().toLocaleLowerCase('tr');
+
+    if (this.settings.ignoreOwn !== false) {
+      if ((id && (id === own || id === streamer)) || (name && name === streamer)) return true;
+    }
+
+    const blocked = (this.settings.blockedUsers ?? [])
+      .map((u) => String(u).trim().toLocaleLowerCase('tr'))
+      .filter(Boolean);
+    if (blocked.includes(id) || blocked.includes(name)) return true;
+
+    if (this.settings.whitelistOnly) {
+      const allowed = (this.settings.allowedUsers ?? [])
+        .map((u) => String(u).trim().toLocaleLowerCase('tr'))
+        .filter(Boolean);
+      if (!allowed.includes(id) && !allowed.includes(name)) return true;
+    }
+    return false;
+  }
+
+  #announce(key, vars) {
+    if (this.settings.giveawayAnnounce === false) return;
+    this.announcer?.say(key, vars);
+  }
+
+  #announceFinished(state) {
+    if (this.settings.giveawayAnnounce === false) return;
+    const names = (state.winners ?? []).map((w) => w.userName).filter(Boolean);
+    if (!names.length) {
+      this.announcer?.say('giveaway.tts.noParticipants');
+      return;
+    }
+    const list = names.join(', ');
+    if (names.length === 1) {
+      this.announcer?.say('giveaway.tts.winner', {
+        name: list,
+        count: state.participantCount
+      });
+    } else {
+      this.announcer?.say('giveaway.tts.winners', {
+        names: list,
+        count: state.participantCount
+      });
+    }
+  }
+
+  /** Kalan sureyi dile uygun metne cevirir (TTS anonsu icin). */
+  #formatRemaining(totalSec) {
+    const sec = Math.max(0, Math.round(Number(totalSec) || 0));
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    if (!m) return this.#t('giveaway.time.seconds', { n: s });
+    if (!s) return this.#t('giveaway.time.minutes', { n: m });
+    return this.#t('giveaway.time.minutesSeconds', { m, s });
+  }
+
+  /** Anons metnini arayuz diline gore sentezler. */
+  async #synthesizeAnnouncement(text) {
+    if (!await this.#waitForEngine()) throw new Error(this.#t('log.engineNotReady'));
+    const lang = resolveLanguage(this.settings.uiLanguage);
+    const tts = await this.#resolveTts(lang);
+    const result = await tts.synthesize(text, {
+      lengthScale: this.#ttsLengthScale(),
+      noiseScale: this.settings.noiseScale,
+      noiseWScale: this.settings.noiseWScale,
+      speakerId: lang === 'en'
+        ? (this.settings.englishSpeakerId ?? 0)
+        : (this.settings.speakerId ?? 0)
+    });
+    return {
+      ...result,
+      sampleRate: tts.sampleRate ?? this.tts?.sampleRate ?? 22050
+    };
+  }
+
   #wireIpc() {
     ipcMain.handle(IPC.GET_STATE, () => ({
       settings: this.settings,
@@ -464,6 +646,7 @@ async #applyVoice(voice, { announce = true } = {}) {
       engineError: this.engineError,
       voices: this.voices?.getInstalled() ?? [],
       activeVoiceId: this.activeVoice?.id ?? this.#activeVoice()?.id ?? null,
+      giveaway: this.giveaway?.snapshot({ full: true }) ?? null,
       version: app.getVersion(),
       base: BASE,
       logs: this.logBuffer.slice(-200)
@@ -544,6 +727,51 @@ async #applyVoice(voice, { announce = true } = {}) {
     ipcMain.handle(IPC.HISTORY_CLEAR, () => {
       this.store?.clear();
       this.#log('log.historyCleared');
+      return { ok: true };
+    });
+
+    /* ------------------------------ cekilis ------------------------------ */
+
+    ipcMain.handle(IPC.GIVEAWAY_STATE, () => ({
+      ok: true,
+      state: this.giveaway?.snapshot({ full: true }) ?? null
+    }));
+
+    ipcMain.handle(IPC.GIVEAWAY_START, () => {
+      if (!this.giveaway) return { ok: false, error: 'cekilis hazir degil' };
+      return { ok: true, state: this.giveaway.start() };
+    });
+
+    ipcMain.handle(IPC.GIVEAWAY_CANCEL, () => ({
+      ok: true,
+      state: this.giveaway?.cancel() ?? null
+    }));
+
+    ipcMain.handle(IPC.GIVEAWAY_DRAW, () => {
+      const result = this.giveaway?.drawNow();
+      if (!result?.ok) return { ok: false, reason: result?.reason ?? 'not-running' };
+      return { ok: true, state: result.state };
+    });
+
+    ipcMain.handle(IPC.GIVEAWAY_RESET, () => ({
+      ok: true,
+      state: this.giveaway?.reset() ?? null
+    }));
+
+    ipcMain.handle(IPC.GIVEAWAY_REMOVE, (_e, key) => {
+      const removed = this.giveaway?.removeParticipant(key) ?? false;
+      return {
+        ok: removed,
+        state: removed ? this.giveaway.snapshot({ full: true }) : null
+      };
+    });
+
+    ipcMain.handle(IPC.GIVEAWAY_ANNOUNCE_WINNERS, () => {
+      const winners = this.giveaway?.snapshot({ full: true })?.winners ?? [];
+      if (!winners.length) return { ok: false };
+      const names = winners.map((w) => w.userName).filter(Boolean).join(', ');
+      if (!names) return { ok: false };
+      this.announcer?.say('giveaway.tts.announceWinners', { names });
       return { ok: true };
     });
 
@@ -886,6 +1114,13 @@ async #applyVoice(voice, { announce = true } = {}) {
       this.store.maxEntries = Math.max(1000, Number(this.settings.historyMaxEntries) || 100_000);
     }
 
+    // Cekilis ayarlari: sure calisirken degistiyse bitis aninda guncellenir.
+    this.giveaway?.configure({
+      title: this.settings.giveawayTitle,
+      durationMin: this.settings.giveawayDurationMin,
+      winnersCount: this.settings.giveawayWinners
+    });
+
     // Arayuz dili degistiyse cevirici degistir + son mesaji yeniden cevir
     const nextLanguage = resolveLanguage(this.settings.uiLanguage);
     if (nextLanguage !== previousLanguage) {
@@ -965,7 +1200,10 @@ async #applyVoice(voice, { announce = true } = {}) {
 
   async shutdown() {
     clearInterval(this.statsTimer);
+    clearInterval(this.giveawayTimer);
+    clearTimeout(this.giveawayAnnounceTimer);
     clearTimeout(this.englishUnloadTimer);
+    this.announcer?.stop();
     await this.source.stop(); // once kaynak dursun: yeni yorum gelmesin
     // Gecmis kaybi yok: bekleyen yorumlari yaz, tamponu diske dok
     for (const rec of this.pendingComments.values()) this.#storeComment(rec);
