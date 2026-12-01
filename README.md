@@ -18,9 +18,9 @@
 
 ## Ekran Görüntüleri
 
-| Settings — sesler, filtreler, geçmiş | Hakkında — güncelleme ve destek |
-|:---:|:---:|
-| ![Settings sekmesi — sesler, filtreler, geçmiş ayarları](docs/screenshots/settings.png) | ![Hakkında sekmesi — sürüm, güncelleme ve bağış butonları](docs/screenshots/about.png) |
+| Çekiliş — katılımcılar ve kazananlar | Settings — sesler, filtreler, geçmiş | Hakkında — güncelleme ve destek |
+|:---:|:---:|:---:|
+| ![Çekiliş sekmesi — süre, katılımcılar ve kazananlar](docs/screenshots/giveaway.png) | ![Settings sekmesi — sesler, filtreler, geçmiş ayarları](docs/screenshots/settings.png) | ![Hakkında sekmesi — sürüm, güncelleme ve bağış butonları](docs/screenshots/about.png) |
 
 > Görsellerdeki yorumlar tanıtım amaçlı örnek verilerdir.
 
@@ -63,11 +63,27 @@ git clone https://github.com/cemo702/FreeTiktokTTS.git
 cd FreeTiktokTTS
 npm install          # motor + ses modeli idempotent kurulur (setup-voice.mjs)
 npm run setup:voice  # eksik kalmışsa tamamla (venv + model.onnx)
-npm test             # 115+ test
+npm test             # 150+ test
 npm run dist         # kurulum paketini üret (dist/)
 ```
 
 Derleme gereksinimleri: Node.js 20+, Python 3.10+ (venv için), internet (ilk kurulumda model + pip paketleri).
+
+## Yayınlama (bakımcılar için)
+
+Sürüm yayınlamak için `npm run release` kullanın. Script testleri çalıştırır, kurulum paketini üretir ve yayından önce `latest.yml` ile `.blockmap` dosyalarını doğrular. Sürüm, dosya adı veya SHA-512 uyuşmazsa yayın yapmaz; böylece otomatik güncelleme "Güncelleme kontrol edilemedi" hatasına düşmez.
+
+```bash
+# 1) package.json sürümü + src/shared/changelog.js girdisini güncelle
+# 2) Değişiklikleri commit et (çalışma ağacı temiz olmalı)
+git add -A && git commit -m "Aciklama + 1.4.1"
+# 3) main dalında, gh ile giriş yapmışken yayınla
+npm run release
+```
+
+Yayın öncesi deneme: `npm run release -- --dry-run` (test + build + doğrulama yapar; etiket, push ve GitHub release oluşturmaz). Diğer seçenekler: `--skip-tests`, `--skip-build`, `--no-push`, `--no-desktop`, `--notes <dosya>`.
+
+Script sürüm etiketini oluşturur, `main` dalını ve etiketi push eder, installer + `latest.yml` + `.blockmap` dosyalarını GitHub release'ine yükler, yüklemeyi doğrular ve installer'ı masaüstüne kopyalar.
 
 ## Yasal not
 

@@ -175,7 +175,7 @@ export class Pipeline extends EventEmitter {
     // Yorum basina TEK motor: Ingilizce basladiysa tamami Ingilizce,
     // yoksa tamami Turkce (karisik cumlelerde motor degistirilmez).
     const lang = settings.englishRouting !== false
-      ? detectCommentLanguage(comment.text, settings.cleanup || {})
+      ? detectCommentLanguage(comment.text, { ...(settings.cleanup || {}), mentions: comment.mentions })
       : 'tr';
 
     let spokenText = result.spokenText;

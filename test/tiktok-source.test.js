@@ -54,6 +54,31 @@ test('TikTokSource: ROOM_USER olayindaki total sayaci durumu gunceller', async (
   assert.equal(source.getStatus().viewerCount, null);
 });
 
+test('TikTokSource: CHAT mesajindaki etiketlenen tam adlar tasinir', async () => {
+  const connection = new FakeTikTokConnection(null);
+  const source = new TikTokSource({ createConnection: () => connection });
+  const comments = [];
+  source.on('comment', (comment) => comments.push(comment));
+
+  await source.start('kanal');
+  connection.emit(WebcastEvent.CHAT, {
+    common: { msgId: '1' },
+    user: { uniqueId: 'gonderen', nickname: 'Gönderen' },
+    content: '@Ahmet Durak onda çıkmaz',
+    atUser: { nickname: 'Ahmet Durak', displayId: 'ahmet_durak' },
+    mentionUsers: [{ nickname: 'Zeynep😍Yıldız', displayId: 'zeynep' }],
+    mentionUserList: ['ahmet_durak']
+  });
+
+  assert.equal(comments.length, 1);
+  assert.deepEqual(
+    new Set(comments[0].mentions),
+    new Set(['Ahmet Durak', 'ahmet_durak', 'Zeynep😍Yıldız', 'zeynep'])
+  );
+
+  await source.stop();
+});
+
 test('TikTokSource: kumule totalUser alani anlik izleyici olarak kullanilmaz', async () => {
   const connection = new FakeTikTokConnection({ data: { user_count: '6' } });
   const source = new TikTokSource({ createConnection: () => connection });

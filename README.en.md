@@ -14,9 +14,9 @@
 
 ## Screenshots
 
-| Settings — voices, filters, history | About — updates & support |
-|:---:|:---:|
-| ![Settings tab — voices, filters and history settings](docs/screenshots/settings.png) | ![About tab — version, update and donate buttons](docs/screenshots/about.png) |
+| Giveaway — participants and winners | Settings — voices, filters, history | About — updates & support |
+|:---:|:---:|:---:|
+| ![Giveaway tab — duration, participants and winners](docs/screenshots/giveaway.png) | ![Settings tab — voices, filters and history settings](docs/screenshots/settings.png) | ![About tab — version, update and donate buttons](docs/screenshots/about.png) |
 
 > Comments shown in the screenshots are demo data.
 
@@ -59,11 +59,27 @@ git clone https://github.com/cemo702/FreeTiktokTTS.git
 cd FreeTiktokTTS
 npm install          # engine + voice model installed idempotently (setup-voice.mjs)
 npm run setup:voice  # completes anything missing (venv + model.onnx)
-npm test             # 115+ tests
+npm test             # 150+ tests
 npm run dist         # produces the installer (dist/)
 ```
 
 Build requirements: Node.js 20+, Python 3.10+ (for the venv), internet access (first run downloads the model + pip packages).
+
+## Releasing (for maintainers)
+
+Use `npm run release` to publish a version. The script runs the tests, builds the installer and verifies `latest.yml` and the `.blockmap` before publishing. If the version, file name or SHA-512 does not match, it refuses to publish, so automatic updates never hit the "Update check failed" error.
+
+```bash
+# 1) bump package.json and add the src/shared/changelog.js entry
+# 2) commit the changes (the working tree must be clean)
+git add -A && git commit -m "Description + 1.4.1"
+# 3) on the main branch, signed in with gh, publish
+npm run release
+```
+
+Dry run: `npm run release -- --dry-run` (tests + build + verification; no tag, push or GitHub release). Other options: `--skip-tests`, `--skip-build`, `--no-push`, `--no-desktop`, `--notes <file>`.
+
+The script creates the version tag, pushes `main` and the tag, uploads the installer + `latest.yml` + `.blockmap` to the GitHub release, verifies the upload and copies the installer to your desktop.
 
 ## Legal note
 

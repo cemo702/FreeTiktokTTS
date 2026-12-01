@@ -59,6 +59,34 @@ function readUser(data) {
   return { id: String(id), name: String(user.nickname ?? id) };
 }
 
+/**
+ * CHAT mesajindaki etiketlenen kullanicilarin tam adlarini toplar.
+ * `content` yalnizca "@Ahmet" tasisa bile nickname "Ahmet Durak" olabilir;
+ * TTS'in kalan kelimeyi okumamasi icin tam ad gerekir.
+ */
+function readMentions(data) {
+  const names = new Set();
+  const addUser = (user) => {
+    if (!user || typeof user !== 'object') return;
+    for (const value of [user.nickname, user.displayId, user.uniqueId]) {
+      const name = String(value ?? '').trim();
+      if (name) names.add(name);
+    }
+  };
+
+  addUser(data?.atUser);
+  for (const user of data?.mentionUsers ?? []) addUser(user);
+  for (const value of data?.mentionUserList ?? []) {
+    if (typeof value === 'string') {
+      const name = value.trim();
+      if (name) names.add(name);
+    } else {
+      addUser(value);
+    }
+  }
+  return [...names];
+}
+
 function readRoomInfoCount(roomInfo) {
   return normalizeViewerCount(roomInfo?.data?.user_count)
     ?? normalizeViewerCount(roomInfo?.data?.stats?.total_user)
@@ -156,6 +184,7 @@ export class TikTokSource extends EventEmitter {
         userId: id,
         userName: name,
         text: String(data.content ?? data.comment ?? ''),
+        mentions: readMentions(data),
         at: Date.now()
       });
     });

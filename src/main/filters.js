@@ -52,19 +52,43 @@ export function stripBrackets(text) {
   return String(text ?? '').replace(BRACKET_RE, ' ').replace(STRAY_BRACKET_RE, ' ');
 }
 
+/** Regex ozel karakterlerini kacirir (kullanici adlari icin). */
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
  * @ etiketlerini konusmaya cevirir.
- *   read  : "@Ahmet" -> "Ahmet"    (varsayilan; kullanici adi okunur)
- *   at    : "@Ahmet" -> "at Ahmet"
- *   strip : "@Ahmet" -> ""         (okunmaz, eski davranis)
- *   ignore: "@Ahmet" -> "@Ahmet"   (oldugu gibi birakilir)
+ *   read  : "@Ahmet Durak" -> "Ahmet Durak"
+ *   at    : "@Ahmet Durak" -> "at Ahmet Durak"
+ *   strip : "@Ahmet Durak" -> ""   (varsayilan; etiket hic okunmaz)
+ *   ignore: "@Ahmet Durak" -> "@Ahmet Durak"
+ *
+ * `mentions` TikTok mesajindaki mentionUsers/atUser alanlarindan gelen tam
+ * adlardir. Cok kelimeli veya emoji iceren adlar tek parca eslesir; regex
+ * yalnizca bu bilgi yoksa ilk bosluga kadar olan @token icin yedektir.
  */
-export function applyMentions(text, mode = 'read') {
+export function applyMentions(text, mode = 'strip', mentions = []) {
   const src = String(text ?? '');
   if (mode === 'ignore') return src;
-  if (mode === 'strip') return src.replace(MENTION_RE, ' ');
+
+  const names = [...new Set(
+    (Array.isArray(mentions) ? mentions : [])
+      .map((name) => String(name ?? '').trim())
+      .filter(Boolean)
+  )].sort((a, b) => b.length - a.length);
+
+  let out = src;
+  for (const name of names) {
+    const re = new RegExp(`@${escapeRegExp(name)}`, 'giu');
+    out = mode === 'strip'
+      ? out.replace(re, ' ')
+      : out.replace(re, () => ` ${mode === 'at' ? 'at ' : ''}${name}`);
+  }
+
+  if (mode === 'strip') return out.replace(MENTION_RE, ' ');
   const prefix = mode === 'at' ? 'at ' : '';
-  return src.replace(MENTION_RE, (_m, name) => ` ${prefix}${name}`);
+  return out.replace(MENTION_RE, (_m, name) => ` ${prefix}${name}`);
 }
 
 /** Konusma icin genisletilen bagimsiz kisaltmalar. */
@@ -177,6 +201,8 @@ export function detectCommentLanguage(text, opts = {}) {
   if (stripLinks) out = out.replace(URL_RE, ' ');
   if (stripBracketsOpt) out = stripBrackets(out);
   if (stripHashtags) out = out.replace(HASHTAG_RE, ' ');
+  // Etiketler adres sayilir: cok kelimeli adlar da dil sayimina katilmaz.
+  out = applyMentions(out, 'strip', opts.mentions);
   if (stripEmoji) out = out.replace(EMOJI_RE, '');
   if (countEnglishWords(out) >= EN_COUNT_THRESHOLD) return 'en';
   for (const token of out.split(/\s+/)) {
@@ -197,16 +223,20 @@ export function detectCommentLanguage(text, opts = {}) {
 /** Konusma metni: baglanti, mention, hashtag, emoji temizligi. */
 export function toSpeakable(text, opts = {}) {
   const {
-    stripLinks = true, mentionMode = 'read', stripHashtags = true, stripEmoji = true,
+    stripLinks = true, mentionMode = 'strip', stripHashtags = true, stripEmoji = true,
     stripBrackets: stripBracketsOpt = true, expandAbbreviations: expandAbbreviationsOpt = true
   } = opts;
   let out = String(text ?? '');
   if (stripLinks) out = out.replace(URL_RE, ' ');
   if (stripBracketsOpt) out = stripBrackets(out);
   if (stripHashtags) out = out.replace(HASHTAG_RE, ' ');
-  if (stripEmoji) out = out.replace(EMOJI_RE, '');
+  // Once tam adlarla etiketleri kaldir: cok kelimeli/emojili nickname'in
+  // kalan kelimeleri okunmasin. read/at modunda ise kisaltma genisletmesi
+  // etiketin ilk kelimesine dokunmasin diye etiketler sonra islenir.
+  if (mentionMode === 'strip') out = applyMentions(out, 'strip', opts.mentions);
   if (expandAbbreviationsOpt) out = expandAbbreviations(out);
-  out = applyMentions(out, mentionMode);
+  if (mentionMode !== 'strip') out = applyMentions(out, mentionMode, opts.mentions);
+  if (stripEmoji) out = out.replace(EMOJI_RE, '');
   return out.replace(/\s+/g, ' ').trim();
 }
 
@@ -429,7 +459,7 @@ export function evaluateComment(comment, settings = {}, state = {}) {
   }
   if ((cooldown.get(user) ?? 0) > now) return deny('kullanici-bekleme');
 
-  const spoken0 = toSpeakable(raw, settings.cleanup || {});
+  const spoken0 = toSpeakable(raw, { ...(settings.cleanup || {}), mentions: comment?.mentions });
   if (!spoken0) return deny('temizleme-sonrasi-bos');
 
   // Kufur filtresi tamamen kapatilabilir (varsayilan: acik)

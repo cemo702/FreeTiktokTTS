@@ -354,7 +354,7 @@ function fillSettings(settings) {
     b.classList.toggle('active', b.dataset.value === settings.profanityAction);
   }
   for (const b of $('mentionMode').querySelectorAll('button')) {
-    b.classList.toggle('active', b.dataset.value === (settings.cleanup?.mentionMode ?? 'read'));
+    b.classList.toggle('active', b.dataset.value === (settings.cleanup?.mentionMode ?? 'strip'));
   }
   $('stripBrackets').checked = settings.cleanup?.stripBrackets !== false;
   $('profanityFilterEnabled').checked = settings.profanityFilterEnabled !== false;

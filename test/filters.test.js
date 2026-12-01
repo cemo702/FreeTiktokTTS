@@ -48,23 +48,32 @@ test('ENGLISH_WORDS: Turkce cakisan ve ciplak odunc kelimeler yok', () => {
 
 test('toSpeakable: link, mention, hashtag ve emoji temizlenir', () => {
   const out = toSpeakable('süper video! @ahmet #tiktok https://tiktok.com/@x/y 😍🔥');
-  assert.equal(out, 'süper video! ahmet');
+  assert.equal(out, 'süper video!');
 });
 
-test('toSpeakable: yorum basindaki @etiketi kullanici adiyla okunur', () => {
-  assert.equal(toSpeakable('@Ahmet Durak onda çıkmaz'), 'Ahmet Durak onda çıkmaz');
-  assert.equal(toSpeakable('@ahmet_selim merhaba'), 'ahmet_selim merhaba');
+test('toSpeakable: read modunda etiket kullanici adiyla okunur', () => {
+  assert.equal(
+    toSpeakable('@Ahmet Durak onda çıkmaz', { mentionMode: 'read', mentions: ['Ahmet Durak'] }),
+    'Ahmet Durak onda çıkmaz'
+  );
+  assert.equal(
+    toSpeakable('@ahmet_selim merhaba', { mentionMode: 'read', mentions: ['ahmet_selim'] }),
+    'ahmet_selim merhaba'
+  );
 });
 
-test('applyMentions: moda gore etiket okunur', () => {
-  assert.equal(applyMentions('@Ahmet Durak', 'read'), ' Ahmet Durak');
-  assert.equal(applyMentions('@Ahmet', 'at'), ' at Ahmet');
-  assert.equal(applyMentions('@Ahmet', 'strip'), ' ');
+test('applyMentions: moda gore tam adla eslesir', () => {
+  assert.equal(applyMentions('@Ahmet Durak', 'read', ['Ahmet Durak']), ' Ahmet Durak');
+  assert.equal(applyMentions('@Ahmet Durak', 'at', ['Ahmet Durak']), ' at Ahmet Durak');
+  assert.equal(applyMentions('@Ahmet Durak', 'strip', ['Ahmet Durak']), ' ');
   assert.equal(applyMentions('@Ahmet', 'ignore'), '@Ahmet');
+  assert.equal(applyMentions('@Ahmet Durak', undefined, ['Ahmet Durak']), ' ');
 });
 
-test('toSpeakable: mentionMode=strip eski davranisi verir', () => {
-  assert.equal(toSpeakable('@Ahmet Durak', { mentionMode: 'strip' }), 'Durak');
+test('toSpeakable: varsayilan strip cok kelimeli ve emojili etiketi tamamen kaldirir', () => {
+  assert.equal(toSpeakable('@Ahmet Durak', { mentions: ['Ahmet Durak'] }), '');
+  assert.equal(toSpeakable('@Ahmet Durak onda çıkmaz', { mentions: ['Ahmet Durak'] }), 'onda çıkmaz');
+  assert.equal(toSpeakable('@Zeynep😍Yıldız selam', { mentions: ['Zeynep😍Yıldız'] }), 'selam');
 });
 
 test('expandAbbreviations: secili kisaltmalar konusma metnine donusur', () => {
@@ -88,7 +97,7 @@ test('toSpeakable: kisaltmalar buyuk-kucuk harf ve noktalamada genisler', () => 
 test('toSpeakable: kelime ici, mention ve baglanti kisaltmalari korunur', () => {
   assert.equal(toSpeakable('masa guzel'), 'masa guzel');
   assert.equal(toSpeakable('slm123 yazdi'), 'slm123 yazdi');
-  assert.equal(toSpeakable('@sa selam'), 'sa selam');
+  assert.equal(toSpeakable('@sa selam', { mentionMode: 'read', mentions: ['sa'] }), 'sa selam');
   assert.equal(toSpeakable('siteye bak https://ornek/slm'), 'siteye bak');
   assert.equal(toSpeakable('sa', { expandAbbreviations: false }), 'sa');
 });
@@ -128,6 +137,10 @@ test('detectCommentLanguage: cumlede 2+ Ingilizce kelime varsa en (oncelikli)', 
   assert.equal(detectCommentLanguage('use the spearmen on the front ans swordmen on the flanks'), 'en');
   assert.equal(detectCommentLanguage('to be or not to be'), 'en');
   assert.equal(detectCommentLanguage('be abi naber'), 'tr');
+});
+
+test('detectCommentLanguage: cok kelimeli etiket dil sayimina katilmaz', () => {
+  assert.equal(detectCommentLanguage('@hello guys merhaba', { mentions: ['hello guys'] }), 'tr');
 });
 
 test('detectCommentLanguage: tek Ingilizce kelime yetmez, ilk kelime karar verir', () => {
@@ -342,14 +355,35 @@ test('evaluateComment: regex kurallari', () => {
   assert.ok(res.profanity);
 });
 
-test('evaluateComment: tek basina etiket, kullanici adi olarak okunur', () => {
+test('evaluateComment: varsayilan olarak tek basina etiket okunmaz', () => {
   const res = evaluateComment({ text: '@user', userId: 'u1' }, base);
+  assert.equal(res.speak, false);
+  assert.equal(res.reason, 'temizleme-sonrasi-bos');
+});
+
+test('evaluateComment: mentionUsers tam adiyla cok kelimeli etiket temizlenir', () => {
+  const res = evaluateComment(
+    { text: '@Ahmet Durak onda çıkmaz', userId: 'u1', mentions: ['Ahmet Durak'] },
+    base
+  );
   assert.equal(res.speak, true);
-  assert.equal(res.spokenText, 'user');
+  assert.equal(res.spokenText, 'onda çıkmaz');
+});
+
+test('evaluateComment: read modunda mentionUsers adi okunur', () => {
+  const res = evaluateComment(
+    { text: '@Ahmet Durak onda çıkmaz', userId: 'u1', mentions: ['Ahmet Durak'] },
+    { ...base, cleanup: { mentionMode: 'read' } }
+  );
+  assert.equal(res.speak, true);
+  assert.equal(res.spokenText, 'Ahmet Durak onda çıkmaz');
 });
 
 test('evaluateComment: etiket okunmaz secilince temizlemeden sonra bos kalan yorum reddedilir', () => {
-  const res = evaluateComment({ text: '@user', userId: 'u1' }, { ...base, cleanup: { mentionMode: 'strip' } });
+  const res = evaluateComment(
+    { text: '@Ahmet Durak', userId: 'u1', mentions: ['Ahmet Durak'] },
+    { ...base, cleanup: { mentionMode: 'strip' } }
+  );
   assert.equal(res.speak, false);
   assert.equal(res.reason, 'temizleme-sonrasi-bos');
 });

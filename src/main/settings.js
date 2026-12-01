@@ -67,7 +67,7 @@ export const DEFAULTS = {
   duplicateWindowSec: 20,
   cleanup: {
   stripLinks: true,
-  mentionMode: 'read',
+  mentionMode: 'strip',
   stripHashtags: true,
   stripEmoji: true,
   stripBrackets: true

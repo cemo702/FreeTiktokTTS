@@ -11,6 +11,22 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.4.1',
+    date: '2026-12-01',
+    tr: [
+      'TikTok sohbetindeki @etiketler artık hiç okunmuyor: mesajdaki mentionUsers/atUser alanlarından gelen tam adlarla eşleşen çok kelimeli ve emoji içeren kullanıcı adları da tamamen temizleniyor',
+      'Etiket okuma varsayılanı “Etiketi okuma” (strip) oldu; ayarlardaki dört seçenek korunuyor',
+      'Çekiliş sekmesi ekran görüntüsü README’ye eklendi',
+      'Yayınlama script’i eklendi: test + derleme sonrası latest.yml, SHA-512 ve .blockmap doğrulanıyor; eksik veya uyuşmazsa yayın durduruluyor, böylece otomatik güncelleme hatası oluşmuyor'
+    ],
+    en: [
+      'TikTok chat @mentions are no longer read at all: exact names from the message mentionUsers/atUser fields remove multi-word and emoji nicknames completely',
+      'The default mention mode is now “Do not read” (strip); all four options remain in Settings',
+      'Added a Giveaway tab screenshot to the README',
+      'Added a release script: after tests + build it verifies latest.yml, SHA-512 and the .blockmap; publishing stops when anything is missing or mismatched, so the auto-update error cannot recur'
+    ]
+  },
+  {
     version: '1.4.0',
     date: '2026-11-30',
     tr: [
