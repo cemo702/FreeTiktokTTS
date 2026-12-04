@@ -35,6 +35,10 @@
           <button id="btnStart" class="primary" data-i18n="btn.start">Başlat</button>
           <button id="btnStop" class="ghost" disabled data-i18n="btn.stop">Durdur</button>
           <div class="status" id="statusBadge"><span class="dot"></span><span id="statusText">kapalı</span></div>
+          <div class="status paused hidden" id="pauseBadge" data-i18n-title="pause.hint">
+            <span class="dot"></span>
+            <span data-i18n="pause.badge">Yorumlar duraklatıldı</span>
+          </div>
         </div>
 
         <div class="metrics">
@@ -53,6 +57,7 @@
           <div class="panel-head">
             <h2 data-i18n="comments.title">Canlı yorumlar</h2>
             <div class="panel-actions">
+              <button class="ghost pause-toggle" data-pause-toggle data-i18n="btn.pause"></button>
               <div class="search-wrap">
                 <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>
                 <input id="filterInput" type="search" data-i18n-placeholder="comments.search" />
@@ -231,6 +236,7 @@
           <section class="block">
             <h3 data-i18n="section.queue">Kuyruk</h3>
             <div class="queue-actions">
+              <button id="btnPause" class="ghost" data-pause-toggle data-i18n="btn.pause"></button>
               <button id="btnSkip" class="ghost" data-i18n="btn.skipCurrent"></button>
               <button id="btnClear" class="ghost" data-i18n="btn.clearQueue"></button>
               <button id="btnSimulate" class="ghost" data-i18n="btn.simulate"></button>

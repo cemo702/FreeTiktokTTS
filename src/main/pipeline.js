@@ -37,6 +37,9 @@ export class Pipeline extends EventEmitter {
     // Anons (cekilis vb.) sirasinda yorum sesini bekletmek icin.
     this.suspended = false;
     this.heldAudio = null;    // { item, result, sampleRate }
+    // Scroll Lock: yalnizca yorum okumayi duraklatir (anonslar etkilenmez).
+    this.readingPaused = false;
+    this.lastAudio = null;    // { item, endAt } - hala caldigi varsayilan son yorum
     this.stats = {
       received: 0, spoken: 0, skipped: 0, dropped: 0, errors: 0,
       lastLatencyMs: null, avgLatencyMs: null,
@@ -77,7 +80,13 @@ export class Pipeline extends EventEmitter {
 
   pause() {
     this.running = false;
+    // Sentezi surerken durdurulduysa gec gelen sesi yayinlama.
+    if (this.current) {
+      this.current.cancelled = true;
+      this.current = null;
+    }
     this.heldAudio = null;
+    this.lastAudio = null;
     clearTimeout(this.timer);
     this.timer = null;
     clearTimeout(this.prefetchTimer);
@@ -90,6 +99,9 @@ export class Pipeline extends EventEmitter {
    */
   suspend() {
     this.suspended = true;
+    // Anons basladi: calan yorum anons tarafindan kesiliyor; pause bunu
+    // "yarida kalan yorum" diye geri kuyruga almasin.
+    this.lastAudio = null;
     clearTimeout(this.timer);
     this.timer = null;
     clearTimeout(this.prefetchTimer);
@@ -99,6 +111,41 @@ export class Pipeline extends EventEmitter {
   /** Anons bitti: bekletilen yorum sesi varsa hemen oynat, yoksa devam et. */
   resume() {
     this.suspended = false;
+    // Kullanici yorumlari duraklattiysa anons bitince ses baslatma.
+    if (this.readingPaused) return;
+    this.#releaseHeldOrPump();
+  }
+
+  /**
+   * Yorum okumayi duraklatir/devam ettirir (Scroll Lock).
+   * Kuyruk korunur; duraklatma aninda calan yorum basa alinip devam edince
+   * bastan okunur.
+   */
+  setReadingPaused(paused) {
+    if (this.readingPaused === paused) return { requeued: null };
+    this.readingPaused = paused;
+
+    if (!paused) {
+      if (!this.suspended) this.#releaseHeldOrPump();
+      return { requeued: null };
+    }
+
+    clearTimeout(this.timer);
+    this.timer = null;
+    clearTimeout(this.prefetchTimer);
+    this.prefetchTimer = null;
+
+    const last = this.lastAudio;
+    this.lastAudio = null;
+    // `current` doluysa bir sonraki yorum sentezleniyor demektir: onceki
+    // yorum bitmistir, onu tekrar kuyruga almak siralama/duplikasyon yaratir.
+    if (!last || this.current || Date.now() > last.endAt + 150) return { requeued: null };
+
+    return { requeued: this.queue.requeueFront(last.item) };
+  }
+
+  /** Bekletilen sesi oynatir; yoksa kuyrugu isler. */
+  #releaseHeldOrPump() {
     const held = this.heldAudio;
     this.heldAudio = null;
 
@@ -131,6 +178,7 @@ export class Pipeline extends EventEmitter {
       lang: item.lang
     });
     const estimatedEnd = Date.now() + (result.durationSec ?? 0) * 1000;
+    this.lastAudio = { item, endAt: estimatedEnd };
     this.queue.noteEnd(estimatedEnd);
     this.#scheduleNext(estimatedEnd + (this.getSettings().gapSilenceMs ?? 120));
   }
@@ -212,6 +260,9 @@ export class Pipeline extends EventEmitter {
 
   /** Su an konusulani atla (kuyruktaki siraya gecer). */
   skipCurrent() {
+    // Renderer'daki Skip düğmesi çalan sesi de durdurur: pause bunu geri
+    // kuyruğa almasın.
+    this.lastAudio = null;
     if (!this.current) return false;
     this.emit('speech-skipped', { queueId: this.current.item.id, text: this.current.item.text });
     this.current.cancelled = true;
@@ -224,6 +275,7 @@ export class Pipeline extends EventEmitter {
     const removed = this.queue.clear();
     this.prefetched = null;
     this.heldAudio = null;
+    this.lastAudio = null;
     this.emit('queue-cleared', { removed });
     return removed;
   }
@@ -253,7 +305,7 @@ export class Pipeline extends EventEmitter {
 
   /** Kuyrugu isler: gerekirse onceden sentezle, sonra oynat. */
   async #pump() {
-    if (this.current || !this.running || this.suspended) return;
+    if (this.current || !this.running || this.suspended || this.readingPaused) return;
 
     const now = Date.now();
     if (this.queue.canSpeakAt(now) > now) {
@@ -272,6 +324,9 @@ export class Pipeline extends EventEmitter {
     }
 
     this.current = { item, startedAt: Date.now(), cancelled: false };
+    // Yerel referans: pause()/skipCurrent() current'i null yapsa bile
+    // devam eden sentezin iptal edildigini gorebilelim.
+    const job = this.current;
     this.emit('speech-start', {
       queueId: item.id, text: item.text, lang: item.lang, userId: item.userId, userName: item.userName, beep: item.beep
     });
@@ -279,9 +334,13 @@ export class Pipeline extends EventEmitter {
 
     try {
       const { result, sampleRate } = await entry.promise;
-      if (this.current?.cancelled) return;
-      // Anons basladi: sentezlenen sesi anons bitene kadar tut (kaybolmasin).
-      if (this.suspended) {
+      if (job.cancelled) {
+        if (this.current === job) this.current = null;
+        return;
+      }
+      // Anons basladi veya kullanici duraklatti: sentezlenen sesi beklet
+      // (kaybolmasin); devam edince oynatilir.
+      if (this.suspended || this.readingPaused) {
         this.heldAudio = { item, result, sampleRate };
         this.current = null;
         return;
@@ -310,9 +369,14 @@ export class Pipeline extends EventEmitter {
       // Konusmanin bitis zamanini kuyruga bildir: bosluk onceki yorumun
       // bitisinden itibaren hesaplansin.
       const estimatedEnd = Date.now() + (result.durationSec ?? 0) * 1000;
+      this.lastAudio = { item, endAt: estimatedEnd };
       this.queue.noteEnd(estimatedEnd);
       this.#scheduleNext(estimatedEnd + (this.getSettings().gapSilenceMs ?? 120));
     } catch (err) {
+      if (job.cancelled) {
+        if (this.current === job) this.current = null;
+        return;
+      }
       this.current = null;
       this.stats.errors += 1;
       this.emit('speech-error', { queueId: item.id, text: item.text, message: err.message });
@@ -346,7 +410,7 @@ export class Pipeline extends EventEmitter {
 
   /** Siradaki yorumu onceden sentezle (ses calarken hazir olsun). */
   prefetchNext() {
-    if (!this.running || this.suspended || this.prefetched) return;
+    if (!this.running || this.suspended || this.readingPaused || this.prefetched) return;
     const item = this.queue.peek(Date.now());
     if (!item) return;
     this.prefetched = { item, promise: this.#synthesize(item) };
@@ -357,7 +421,7 @@ export class Pipeline extends EventEmitter {
   }
 
   #scheduleNext(at) {
-    if (this.suspended) return;
+    if (this.suspended || this.readingPaused) return;
     clearTimeout(this.timer);
     const delay = Math.max(0, at - Date.now());
     this.timer = setTimeout(() => {
@@ -370,7 +434,7 @@ export class Pipeline extends EventEmitter {
 
   /** Bir sonraki konusmaya hazir olmak icin kuyruktaki ilk ogeyi kisa sure sonra sentezle. */
   prefetchSoon(delayMs = 250) {
-    if (!this.running || this.prefetched) return;
+    if (!this.running || this.readingPaused || this.prefetched) return;
     clearTimeout(this.prefetchTimer);
     this.prefetchTimer = setTimeout(() => {
       this.prefetchTimer = null;
@@ -385,6 +449,7 @@ export class Pipeline extends EventEmitter {
       queue: this.queue.list(),
       queueLength: this.queue.length,
       dropped: this.queue.dropped,
+      paused: this.readingPaused,
       current: this.current
         ? { queueId: this.current.item.id, text: this.current.item.text, userName: this.current.item.userName }
         : null,

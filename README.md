@@ -29,8 +29,9 @@
 - 🔊 **Lokal TTS** — [Piper](https://github.com/OHF-Voice/piper1-gpl) motoru, tamamen çevrimdışı; her yorum anında seslendirilir — bulut servisleri kadar hızlı, ama ses asla bilgisayarından çıkmaz
 - 🌍 **Otomatik dil seçimi** — İngilizce başlayan/2+ İngilizce kelime içeren yorumlar İngilizce sesle, diğerleri Türkçe sesle okunur; iki motor yan yana sıcak kalır
 - 🎁 **Olay desteği** — hediye, abone ve like olayları okunabilir
-- 🧹 **Gelişmiş filtreler** — küfür maskeleme (mask/\*\*\*/beep/atla), spam ve tekrar koruması, kullanıcı soğutması, kara liste/beyaz liste, regex kuralları, link/etiket temizleme
+- 🧹 **Gelişmiş filtreler** — küfür maskeleme (mask/\*\*\*/beep/atla), spam ve tekrar koruması, kullanıcı soğutması, kara liste/beyaz liste, regex kuralları, link/etiket temizleme, Kiril alfabesiyle yazılan yorumları atlama
 - 📋 **Kuyruk kontrolü** — sıralı okuma, temposu ayarlanabilir boşluklar, "hemen oku"/"atla" düğmeleri
+- ⏯️ **Scroll Lock ile duraklat** — yayın sırasında yorum okumayı tek tuşla duraklat/devam ettir; uygulama arka planda veya odakta değilken de çalışır, yorumlar kuyruğa alınmaya devam eder, çekiliş/kazanan anonsları etkilenmez; arayüzdeki Duraklat düğmesi yedektir
 - 💾 **Kalıcı yorum geçmişi** — tüm yorumlar (okunan + atlanan + sebepler) diske yazılır; Türkçe karakter duyarsız arama ile geriye dönük bulunur
 - 🗣️ **Ses kataloğu** — Hugging Face'ten onlarca Piper sesi indirilebilir; İngilizce için ayrı ses seçilebilir
 - 🔄 **Otomatik güncelleme** — yeni sürüm GitHub'a düşünce uygulama kendisi haber verir
@@ -76,7 +77,7 @@ Sürüm yayınlamak için `npm run release` kullanın. Script testleri çalışt
 ```bash
 # 1) package.json sürümü + src/shared/changelog.js girdisini güncelle
 # 2) Değişiklikleri commit et (çalışma ağacı temiz olmalı)
-git add -A && git commit -m "Aciklama + 1.4.1"
+git add -A && git commit -m "Aciklama + 1.5.0"
 # 3) main dalında, gh ile giriş yapmışken yayınla
 npm run release
 ```

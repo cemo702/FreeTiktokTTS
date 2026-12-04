@@ -297,6 +297,24 @@ test('evaluateComment: kufur maskelenerek okunur', () => {
   assert.ok(res.profanity);
 });
 
+test('evaluateComment: Kiril alfabesiyle yazilan yorum tamamen atlanir', () => {
+  for (const text of [
+    'Привет, как дела?',
+    'selam Привет',
+    'СЛАВА УКРАИНЕ',
+    'merhaba, это тест'
+  ]) {
+    const res = evaluateComment({ text, userId: 'ru1' }, base);
+    assert.equal(res.speak, false, text);
+    assert.equal(res.reason, 'kiril', text);
+  }
+});
+
+test('evaluateComment: Latin alfabesindeki Turkce yorum Kiril filtresine takilmaz', () => {
+  const res = evaluateComment({ text: 'merhaba arkadaslar, yayin cok iyi', userId: 'tr1' }, base);
+  assert.equal(res.speak, true);
+});
+
 test('evaluateComment: sansur yorumu okunmaz', () => {
   const res = evaluateComment({ text: 'sen bi siktir', userId: 'u1' }, { ...base, profanityAction: 'skip' });
   assert.equal(res.speak, false);

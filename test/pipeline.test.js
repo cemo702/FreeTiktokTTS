@@ -140,3 +140,91 @@ test('ingest: farkli msgIDler ve idsi olmayan olaylar tekrar korumasina takilmaz
   assert.equal(p.ingest({ userId: 'u4', userName: 'Ece', text: 'gul x2', priority: 5 }).accepted, true);
   assert.equal(p.queue.length, 4);
 });
+
+test('pause: yorumlar kuyruga girmeye devam eder, ses uretilmez; resume okur', async () => {
+  const p = new Pipeline({ tts: fakeTts(22050), getSettings: baseSettings });
+  const audios = [];
+  p.on('speech-audio', (e) => audios.push(e));
+
+  p.setReadingPaused(true);
+  p.start();
+  assert.equal(p.ingest({ id: 'p1', userId: 'u1', userName: 'Ali', text: 'birinci yorum' }).accepted, true);
+  assert.equal(p.ingest({ id: 'p2', userId: 'u2', userName: 'Veli', text: 'ikinci yorum' }).accepted, true);
+  assert.equal(p.queue.length, 2, 'duraklatmada kuyruk dolmaya devam eder');
+  assert.equal(p.getSnapshot().paused, true);
+
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(audios.length, 0, 'duraklatmada ses uretilmemeli');
+
+  p.setReadingPaused(false);
+  const deadline = Date.now() + 5000;
+  while (audios.length < 2 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  p.pause();
+  assert.equal(audios.length, 2, 'devam edince kuyruk okunmali');
+});
+
+test('pause: calan yorumu basa alir, resume da bastan tekrar okur', async () => {
+  const p = new Pipeline({ tts: fakeTts(22050), getSettings: baseSettings });
+  const audios = [];
+  p.on('speech-audio', (e) => audios.push(e));
+
+  p.ingest({ id: 'r1', userId: 'u1', userName: 'Ali', text: 'uzun yorum' });
+  p.start();
+  const deadline = Date.now() + 5000;
+  while (audios.length < 1 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(audios.length, 1);
+  const queueId = audios[0].queueId;
+
+  const { requeued } = p.setReadingPaused(true);
+  assert.equal(requeued?.id, queueId, 'kesilen yorum ayni queueId ile geri gelmeli');
+  assert.equal(p.queue.list()[0].id, queueId, 'kesilen yorum basa alinmali');
+
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(audios.length, 1, 'duraklatmada yeni ses uretilmemeli');
+
+  p.setReadingPaused(false);
+  const deadline2 = Date.now() + 5000;
+  while (audios.length < 2 && Date.now() < deadline2) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  p.pause();
+  assert.equal(audios.length, 2);
+  assert.equal(audios[1].queueId, queueId, 'ayni yorum bastan tekrar okunmali');
+});
+
+test('pause + anons: anons bitince bekleyen yorum paused iken oynatilmaz', async () => {
+  const slowTts = {
+    ready: true,
+    sampleRate: 22050,
+    synthesize: async (text) => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return { pcm: Buffer.alloc(0), durationSec: 0.1, firstMs: 1, text };
+    }
+  };
+  const p = new Pipeline({ tts: slowTts, getSettings: baseSettings });
+  const audios = [];
+  p.on('speech-audio', (e) => audios.push(e));
+
+  p.ingest({ id: 'h1', userId: 'u1', userName: 'Ali', text: 'anonsa denk gelen yorum' });
+  p.start();
+  // Sentez surerken anons baslar: ses heldAudio'ya alinir.
+  p.suspend();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+
+  p.setReadingPaused(true);
+  p.resume(); // anons bitti, fakat kullanici duraklatti
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(audios.length, 0, 'duraklatmada bekleyen yorum oynatilmamali');
+
+  p.setReadingPaused(false);
+  const deadline = Date.now() + 5000;
+  while (audios.length < 1 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  p.pause();
+  assert.equal(audios.length, 1, 'devam edince bekleyen yorum oynatilmali');
+});

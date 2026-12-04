@@ -134,6 +134,10 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); }
 .status.canli .dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
 .status.baglaniyor .dot, .status.bekliyor .dot { background: var(--warn); }
 .status.hata .dot { background: var(--err); }
+.status.paused { border-color: rgba(251, 191, 36, .45); color: var(--warn); text-transform: none; }
+.status.paused .dot { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
+[data-pause-toggle].active { border-color: rgba(251, 191, 36, .55); color: var(--warn); }
+.panel-actions .pause-toggle { padding: 4px 9px; font-size: 12px; }
 
 .metrics { display: flex; gap: 16px; }
 .metric { display: flex; flex-direction: column; align-items: center; min-width: 58px; }

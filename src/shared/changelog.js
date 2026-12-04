@@ -11,6 +11,24 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.5.0',
+    date: '2026-12-04',
+    tr: [
+      'Scroll Lock ile yorum okuma tek tuşla duraklatılıp devam ettiriliyor; uygulama arka planda veya odakta değilken de çalışır',
+      'Duraklatma anında çalan yorum anında kesilir ve devam edince baştan okunur; yorumlar arka planda kuyruğa alınmaya devam eder',
+      'Duraklatma yalnızca yorumları kapsar; çekiliş ve kazanan anonsları etkilenmez',
+      'Arayüze Duraklat/Devam düğmesi ve duraklatma rozeti eklendi; Scroll Lock kaydedilemezse düğme kullanılabilir',
+      'Kiril alfabesiyle yazılan yorumlar tamamen atlanıyor; Türkçe sesin bunları “a, b, i” diye okuması engelleniyor'
+    ],
+    en: [
+      'Pause and resume comment reading with a single Scroll Lock press; it works even when the app is in the background or unfocused',
+      'The currently playing comment stops instantly and is replayed from the start on resume; comments keep queueing in the background',
+      'Pausing affects comments only; giveaway and winner announcements are unaffected',
+      'Added a Pause/Resume button and a paused badge to the UI; the button is a fallback if Scroll Lock cannot be registered',
+      'Comments written in the Cyrillic alphabet are skipped entirely, preventing the Turkish voice from reading them as “a, b, i”'
+    ]
+  },
+  {
     version: '1.4.1',
     date: '2026-12-01',
     tr: [

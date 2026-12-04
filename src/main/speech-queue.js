@@ -18,6 +18,7 @@ export class SpeechQueue {
     this.sameUserPenalty = options.sameUserPenalty ?? 5000; // ayni kullaniciya yakin ogeleri geriye at
     this.items = [];
     this.nextId = 1;
+    this.lastTakenId = null; // requeueFront icin: son alinan ogenin kaydi
     this.timestamps = []; // kabul edilen konusma zamanlari (hiz limiti icin)
     this.spoken = []; // son okunan ogeler (ayni kullanici arka arkaya okunmasin)
     this.dropped = 0;
@@ -102,11 +103,35 @@ export class SpeechQueue {
     const item = this.peek(now);
     if (!item) return null;
     this.items.splice(this.items.indexOf(item), 1);
+    this.lastTakenId = item.id;
     this.timestamps.push(now);
     this.spoken.push({ userId: item.userId, at: now });
     if (this.spoken.length > 20) this.spoken.shift();
     this.pruneTimestamps(now);
     return item;
+  }
+
+  /**
+   * Yarida kesilen konusmayi basa geri koyar (ayni id korunur).
+   * Kesilen yorum normal yorumlarin onunde okunsun diye oncelik en az 1 olur.
+   * Alinan oge geri kondugu icin hiz limiti ve ayni-kullanici kaydi geri
+   * alinir: duraklat/devam ettir replay'i gereksiz yere geciktirmez.
+   */
+  requeueFront(item, now = Date.now()) {
+    if (!item) return null;
+    if (item.id != null && this.lastTakenId === item.id) {
+      this.timestamps.pop();
+      this.spoken.pop();
+      this.lastTakenId = null;
+    }
+    const entry = {
+      ...item,
+      enqueuedAt: now,
+      priority: Math.max(item.priority ?? 0, 1)
+    };
+    this.items.unshift(entry);
+    if (this.items.length > this.maxSize) this.trim();
+    return entry;
   }
 
   /**

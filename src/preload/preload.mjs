@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('api', {
   clearQueue: () => ipcRenderer.invoke(IPC.QUEUE_CLEAR),
   removeQueued: (queueId) => ipcRenderer.invoke(IPC.QUEUE_REMOVE, queueId),
   speakNow: (queueId) => ipcRenderer.invoke(IPC.QUEUE_SPEAK_NOW, queueId),
+  togglePause: () => ipcRenderer.invoke(IPC.PAUSE_TOGGLE),
 
   blockUser: (userId) => ipcRenderer.invoke(IPC.BLOCK_USER, userId),
   unblockUser: (userId) => ipcRenderer.invoke(IPC.UNBLOCK_USER, userId),
@@ -73,6 +74,7 @@ contextBridge.exposeInMainWorld('api', {
   onSpeechSkipped: on(IPC.EVT_SPEECH_SKIPPED),
   onSpeechError: on(IPC.EVT_SPEECH_ERROR),
   onQueueCleared: on(IPC.EVT_QUEUE_CLEARED),
+  onPaused: on(IPC.EVT_PAUSED),
   onStatus: on(IPC.EVT_STATUS),
   onEngine: on(IPC.EVT_ENGINE),
   onStats: on(IPC.EVT_STATS),

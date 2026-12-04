@@ -25,8 +25,9 @@
 - 🔊 **Local TTS** — the [Piper](https://github.com/OHF-Voice/piper1-gpl) engine runs fully offline; every comment is voiced instantly — as fast as cloud services, but your audio never leaves your computer
 - 🌍 **Automatic language detection** — comments starting with an English word or containing 2+ English words are read with the English voice; everything else is read in Turkish. Both engines stay warm side by side
 - 🎁 **Event support** — gifts, subscribes and likes can be announced
-- 🧹 **Advanced filters** — profanity masking (mask/\*\*\*/beep/skip), spam & repeat protection, per-user cooldown, blocklist/allowlist, regex rules, link/tag cleanup
+- 🧹 **Advanced filters** — profanity masking (mask/\*\*\*/beep/skip), spam & repeat protection, per-user cooldown, blocklist/allowlist, regex rules, link/tag cleanup, skipping Cyrillic-script comments
 - 📋 **Queue control** — ordered reading with adjustable pacing gaps, "read now" / "skip" buttons
+- ⏯️ **Scroll Lock pause** — pause/resume comment reading with one key during a stream, even when the app is in the background or unfocused; comments keep queueing and giveaway/winner announcements are unaffected; the Pause button in the UI is a fallback
 - 💾 **Persistent comment history** — every comment (read and skipped, with reasons) is written to disk and searchable afterwards, with diacritics-insensitive search
 - 🗣️ **Voice catalog** — dozens of Piper voices downloadable from Hugging Face; a separate voice can be picked for English
 - 🔄 **Auto-update** — the app checks GitHub on launch and installs new releases on restart
@@ -72,7 +73,7 @@ Use `npm run release` to publish a version. The script runs the tests, builds th
 ```bash
 # 1) bump package.json and add the src/shared/changelog.js entry
 # 2) commit the changes (the working tree must be clean)
-git add -A && git commit -m "Description + 1.4.1"
+git add -A && git commit -m "Description + 1.5.0"
 # 3) on the main branch, signed in with gh, publish
 npm run release
 ```

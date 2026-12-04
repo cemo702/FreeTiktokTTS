@@ -132,3 +132,29 @@ test('oldestAge', () => {
   q.push({ text: 'a', userId: 'u1', enqueuedAt: 2000 });
   assert.equal(q.oldestAge(5000), 3000);
 });
+
+test('requeueFront: kesilen oge ayni id ile basa doner ve once secilir', () => {
+  const q = new SpeechQueue({ ...opts, maxPerMinute: 100, minGapMs: 0 });
+  q.push({ text: 'kesilecek', userId: 'u1', enqueuedAt: 1000 });
+  q.push({ text: 'sonraki', userId: 'u2', enqueuedAt: 1000 });
+
+  const taken = q.take(10_000);
+  assert.equal(taken.text, 'kesilecek');
+
+  const requeued = q.requeueFront(taken, 20_000);
+  assert.equal(requeued.id, taken.id, 'queueId korunmali');
+  assert.equal(requeued.enqueuedAt, 20_000);
+  assert.equal(q.items[0].id, taken.id, 'basa donmeli');
+  assert.equal(q.timestamps.length, 0, 'kesilen konusma hiz limitine sayilmamali');
+  assert.equal(q.spoken.length, 0, 'ayni kullanici cezasi replay i geciktirmemeli');
+  assert.equal(q.peek(20_100).id, taken.id, 'devam edince once okunmali');
+  assert.equal(q.length, 2);
+});
+
+test('requeueFront: minGap replay i geciktirmez', () => {
+  const q = new SpeechQueue({ ...opts, maxPerMinute: 100, minGapMs: 5000 });
+  q.push({ text: 'kesilecek', userId: 'u1', enqueuedAt: 1000 });
+  const taken = q.take(10_000);
+  q.requeueFront(taken, 10_050);
+  assert.equal(q.peek(10_060)?.id, taken.id, 'duraklat/devam replay i beklemeden secilmeli');
+});

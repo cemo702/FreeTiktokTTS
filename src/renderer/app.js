@@ -20,6 +20,7 @@ const state = {
   appVersion: null,
   speaking: new Map(),
   pendingAudio: null,
+  paused: false,
   voices: [],
   activeVoiceId: null,
   englishVoiceId: null,
@@ -82,8 +83,26 @@ audio.onStreamEnd = (queueId) => {
     row.status = 'spoken';
     renderComments();
   }
+  if (state.paused) {
+    $('nowPlaying').textContent = t('footer.paused');
+    return;
+  }
   $('nowPlaying').textContent = text ? t('footer.done', { text }) : t('footer.idle');
 };
+
+/** Scroll Lock / Duraklat durumunu rozet, dugme ve alt bara yansitir. */
+function updatePauseUi() {
+  $('pauseBadge')?.classList.toggle('hidden', !state.paused);
+  for (const btn of document.querySelectorAll('[data-pause-toggle]')) {
+    btn.textContent = t(state.paused ? 'btn.resume' : 'btn.pause');
+    btn.classList.toggle('active', state.paused);
+  }
+  if (state.paused) {
+    $('nowPlaying').textContent = t('footer.paused');
+  } else if (!state.speaking.size) {
+    $('nowPlaying').textContent = t('footer.idle');
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /* volume: 0 - %300, ince ayar                                           */
@@ -841,7 +860,10 @@ async function initAudio() {
 function drainPendingAudio() {
   const pending = state.pendingAudio;
   state.pendingAudio = null;
-  if (pending && Date.now() - pending.at < 30_000) playPayload(pending.payload);
+  // Duraklatma acikken yorum sesi calinmaz (anons/test sesi serbest).
+  if (pending && !(state.paused && pending.payload.queueId > 0) && Date.now() - pending.at < 30_000) {
+    playPayload(pending.payload);
+  }
 }
 
 function wireMainEvents() {
@@ -874,11 +896,36 @@ function wireMainEvents() {
   api.onSpeechError((e) => setLog(t('log.speechError', { message: e.message }), 'error'));
 
   api.onSpeechAudio((payload) => {
+    // Duraklatmada yalnizca yorum sesi engellenir; cekilis anonslari ve test
+    // sesi (queueId <= 0) calismaya devam eder.
+    if (state.paused && payload.queueId > 0) return;
     if (!audio.ready) {
       state.pendingAudio = { payload, at: Date.now() };
       return;
     }
     playPayload(payload);
+  });
+
+  api.onPaused(({ paused, requeuedQueueId }) => {
+    state.paused = Boolean(paused);
+    if (state.paused) {
+      const speakingIds = [...state.speaking.keys()];
+      const activeJobId = audio.current && !audio.current.ended ? audio.current.jobId : null;
+      // Yalnizca yorum sesini durdur; anons/test sesi caliyorsa dokunma.
+      if (activeJobId !== null && activeJobId > 0) {
+        audio.stopCurrent();
+      }
+      state.pendingAudio = null;
+      for (const queueId of speakingIds) {
+        const row = state.comments.find((c) => c.queueId === queueId);
+        // Kesilen yorum yeniden kuyruga alindi; henuz duyulmamis (sentezlenen)
+        // yorumlar da kuyrukta bekliyor sayilir.
+        if (row) row.status = queueId === requeuedQueueId || queueId !== activeJobId ? 'queued' : 'spoken';
+      }
+      state.speaking.clear();
+      renderComments();
+    }
+    updatePauseUi();
   });
 
   api.onStatus((status) => {
@@ -893,6 +940,10 @@ function wireMainEvents() {
 
   api.onStats((snapshot) => {
     state.snapshot = snapshot;
+    if (Boolean(snapshot.paused) !== state.paused) {
+      state.paused = Boolean(snapshot.paused);
+      updatePauseUi();
+    }
     const s = snapshot.stats;
     $('mSpoken').textContent = s.spoken;
     $('mSkipped').textContent = s.skipped;
@@ -1046,6 +1097,16 @@ function wireControls() {
       setLog(err.message, 'error');
     }
   });
+
+  for (const btn of document.querySelectorAll('[data-pause-toggle]')) {
+    btn.addEventListener('click', async () => {
+      const result = await api.togglePause();
+      if (result && typeof result.paused === 'boolean') {
+        state.paused = result.paused;
+        updatePauseUi();
+      }
+    });
+  }
 
   $('btnSkip').addEventListener('click', async () => {
     audio.stopCurrent();
@@ -1335,6 +1396,8 @@ async function boot() {
     renderViewerCount(state0.source.viewerCount);
   }
   renderQueue(state0.snapshot ?? { queue: [] });
+  state.paused = Boolean(state0.snapshot?.paused);
+  updatePauseUi();
   state.appVersion = state0.version ?? null;
   $('aboutVersion').textContent = t('about.versionLabel', { version: state.appVersion ?? '?' });
 

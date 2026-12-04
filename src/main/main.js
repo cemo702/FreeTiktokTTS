@@ -1,7 +1,7 @@
 /**
  * Electron ana sureci: pencere, IPC, TikTok kaynagi, TTS motoru, is hatti.
  */
-import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, session, shell } from 'electron';
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -99,6 +99,8 @@ class App {
     this.store = null;
     this.giveaway = null;
     this.announcer = null;
+    this.paused = false; // Scroll Lock: yorum okuma duraklatildi mi?
+    this.lastPauseShortcutAt = 0; // tus basili tutulunca tekrar eden olaylari yut
     this.giveawayTimer = null;
     this.giveawayAnnounceTimer = null;
     this.pendingComments = new Map(); // queueId -> yorum kaydi (nihai statuyle yazilir)
@@ -124,6 +126,70 @@ class App {
     return 1 / Math.min(2, Math.max(0.5, rate));
   }
 
+  /** Scroll Lock: yorum okumayi duraklat/devam ettir. */
+  #togglePause() {
+    return this.#setPaused(!this.paused);
+  }
+
+  /**
+   * Global kisayol geri cagrisi. Windows'ta tus basili tutulunca globalShortcut
+   * tekrar tekrar tetiklenir; tek basista tek gecis olsun diye kisa bir kilit
+   * uygulanir. Arayuzdeki Dugme bu kilidi kullanmaz.
+   */
+  #onPauseShortcut() {
+    const now = Date.now();
+    if (now - this.lastPauseShortcutAt < 300) return;
+    this.lastPauseShortcutAt = now;
+    this.#togglePause();
+  }
+
+  /**
+   * Yorum okumayi duraklatir/devam ettirir. Kuyruk ve yeni yorumlar korunur;
+   * yalnizca seslendirme durur. Cekilis anonslari bu duraklatmadan etkilenmez.
+   */
+  #setPaused(paused, { silent = false } = {}) {
+    if (this.paused === paused) return { paused, requeued: null };
+    this.paused = paused;
+
+    if (paused) {
+      const result = this.pipeline?.setReadingPaused(true);
+      const requeued = result?.requeued ?? null;
+      if (!silent) this.#log('log.paused', { n: this.pipeline?.queue.length ?? 0 });
+      this.#send(IPC.EVT_PAUSED, {
+        paused: true,
+        queueLength: this.pipeline?.queue.length ?? 0,
+        requeuedQueueId: requeued?.id ?? null
+      });
+      // Rozet ve kuyruk sayaci bir sonraki 1 sn'lik istatistigi beklemesin.
+      if (this.pipeline) this.#send(IPC.EVT_STATS, this.pipeline.getSnapshot());
+      return { paused, requeued };
+    }
+
+    // Devam: once renderer'a haber ver. Held ses senkron olarak yayinlanirsa
+    // renderer hala "duraklatildi" sanip yorum sesini atmasin.
+    this.#send(IPC.EVT_PAUSED, {
+      paused: false,
+      queueLength: this.pipeline?.queue.length ?? 0,
+      requeuedQueueId: null
+    });
+    this.pipeline?.setReadingPaused(false);
+    if (!silent) this.#log('log.resumed');
+    if (this.pipeline) this.#send(IPC.EVT_STATS, this.pipeline.getSnapshot());
+    return { paused, requeued: null };
+  }
+
+  /** Scroll Lock global kisayolu: uygulama odakta degilken de calisir. */
+  #registerPauseShortcut() {
+    try {
+      if (globalShortcut.isRegistered('ScrollLock')) return;
+      const ok = globalShortcut.register('ScrollLock', () => this.#onPauseShortcut());
+      if (!ok) this.#log('log.pauseShortcutFailed', null, 'error');
+    } catch (err) {
+      this.#log('log.pauseShortcutFailed', null, 'error');
+      this.#logRaw(`Scroll Lock kaydi: ${err.message}`, 'error');
+    }
+  }
+
   async init() {
     this.#createWindow();
 
@@ -142,12 +208,14 @@ class App {
       // takilir: kapali yayinda eski yorum tekrar okunmaz.
       this.pipeline?.clearQueue();
       this.pipeline?.pause();
+      this.#setPaused(false, { silent: true });
       this.#log('log.streamQueueCleared');
     });
 
     this.pipeline = new Pipeline({ tts: this.#ttsProxy(), getSettings: () => this.settings, resolveTts: (lang) => this.#resolveTts(lang) });
     this.pipeline.applySettings(this.settings);
     this.source.setSettings(this.settings);
+    this.#registerPauseShortcut();
 
     // Kalici yorum gecmisi: append-only JSONL, arama akisla yapilir (RAM ~0)
     this.store = new CommentStore({
@@ -675,6 +743,7 @@ async #applyVoice(voice, { announce = true } = {}) {
       // yorumlari ("eski yorumlar") tekrar okunmasin.
       this.pipeline.clearQueue();
       this.pipeline.pause();
+      this.#setPaused(false, { silent: true });
       return { ok: true };
     });
 
@@ -716,6 +785,10 @@ async #applyVoice(voice, { announce = true } = {}) {
       return { ok: this.pipeline.removeQueued(id) };
     });
     ipcMain.handle(IPC.QUEUE_SPEAK_NOW, (_e, queueId) => ({ ok: this.pipeline.speakNow(Number(queueId)) }));
+    ipcMain.handle(IPC.PAUSE_TOGGLE, () => {
+      const { paused } = this.#togglePause();
+      return { paused };
+    });
 
     /* ------------------------- yorum gecmisi ------------------------- */
 
@@ -1227,6 +1300,10 @@ app.whenReady().then(() => {
 app.on('window-all-closed', async () => {
   await instance.shutdown();
   if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
 });
 
 app.on('activate', () => {

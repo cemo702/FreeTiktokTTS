@@ -27,6 +27,11 @@ const STRAY_BRACKET_RE = /[\[\]]/g;
 const EMOJI_RE = /(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[\u200d\u20e3\ufe0f])/gu;
 const LETTER_RE = /[\p{L}\p{N}]/u;
 const TURKISH_RE = /[çğıöşüÇĞİÖŞÜ]/i;
+/**
+ * Kiril alfabesi: Turkce ses motoru bu harfleri "a, b, i..." diye okur.
+ * Bu yorumlar tamamen atlanir (karisik yazimda da).
+ */
+const CYRILLIC_RE = /\p{Script=Cyrillic}/u;
 
 /**
  * Varsayilan kufur listesi. Bilerek temkinli: yanlis pozitiv (gunduz "iyi" gibi
@@ -449,6 +454,9 @@ export function evaluateComment(comment, settings = {}, state = {}) {
   if (settings.ignoreOwn && settings.ownUserId && user === String(settings.ownUserId).toLowerCase()) {
     return deny('kendi-yorumum');
   }
+
+  // Kiril alfabesi Turkce seste anlamsiz okunur: yorumun tamamini atla.
+  if (CYRILLIC_RE.test(raw)) return deny('kiril');
 
   const trivial = isTrivial(raw, settings);
   if (trivial) return deny(trivial);
