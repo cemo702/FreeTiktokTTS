@@ -189,24 +189,31 @@ export class TikTokSource extends EventEmitter {
       });
     });
 
-    if (this.settings?.readGifts) {
-      conn.on(WebcastEvent.GIFT, (data) => {
+    conn.on(WebcastEvent.GIFT, (data) => {
         if (!isCurrent()) return;
         const { id, name } = readUser(data);
         const gift = data.gift ?? data.giftDetails ?? {};
         const count = data.repeatCount ?? 1;
-        const giftName = gift.name ?? gift.describe ?? data.displayTextForAudience ?? data.trayDisplayText ?? 'hediye';
-        this.emit('event', {
+        const giftName = gift.giftName ?? gift.name ?? gift.describe ?? data.displayTextForAudience ?? data.trayDisplayText ?? 'hediye';
+        const event = {
           id: String(data.common?.msgId ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`),
           kind: 'hediye',
           userId: id,
           userName: name,
+          giftName: String(giftName),
+          giftId: String(gift.id ?? data.giftId ?? ''),
+          count: Number(count) || 1,
+          repeatEnd: data.repeatEnd,
+          giftType: data.giftType ?? gift.giftType ?? gift.type,
           text: `${giftName} x${count}`,
           priority: 5,
           at: Date.now()
-        });
-      });
+        };
+        this.emit('gift', event);
+        if (this.settings?.readGifts) this.emit('event', event);
+    });
 
+    if (this.settings?.readGifts) {
       conn.on(WebcastEvent.SUB_NOTIFY, (data) => {
         if (!isCurrent()) return;
         const { id, name } = readUser(data);

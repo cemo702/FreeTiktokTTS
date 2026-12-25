@@ -79,6 +79,27 @@ test('TikTokSource: CHAT mesajindaki etiketlenen tam adlar tasinir', async () =>
   await source.stop();
 });
 
+test('TikTokSource: hediye seslendirme kapaliyken overlay icin hediye gelir', async () => {
+  const connection = new FakeTikTokConnection(null);
+  const source = new TikTokSource({ createConnection: () => connection });
+  const gifts = [];
+  const speech = [];
+  source.on('gift', event => gifts.push(event));
+  source.on('event', event => speech.push(event));
+  await source.start('kanal');
+  connection.emit(WebcastEvent.GIFT, {
+    common: { msgId: 'gift-1' },
+    user: { uniqueId: 'u1', nickname: 'İzleyici' },
+    giftDetails: { giftType: 1, giftName: 'Rose' }, giftId: 1, repeatCount: 3, repeatEnd: true
+  });
+  assert.equal(gifts.length, 1);
+  assert.equal(gifts[0].giftName, 'Rose');
+  assert.equal(gifts[0].count, 3);
+  assert.equal(gifts[0].giftType, 1);
+  assert.equal(speech.length, 0);
+  await source.stop();
+});
+
 test('TikTokSource: kumule totalUser alani anlik izleyici olarak kullanilmaz', async () => {
   const connection = new FakeTikTokConnection({ data: { user_count: '6' } });
   const source = new TikTokSource({ createConnection: () => connection });
