@@ -11,6 +11,24 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.6.0',
+    date: '2026-12-25',
+    tr: [
+      'YouTube canlı sohbeti eklendi: kanal adıyla (@gamejam_702 gibi) canlı yayın bulunup yorumlar seslendiriliyor; ilk bağlantıda eski mesajlar atlanıyor, yayın yokken otomatik bekleniyor',
+      'TikTok ve YouTube için ayrı ON/OFF anahtarları: ikisi birlikte açılınca yorumlar geliş sırasıyla aynı seslendirme kuyruğuna giriyor; birini kapatmak diğerinin kuyruğunu, Scroll Lock’u ve çalan sesi bozmuyor',
+      'YouTube API anahtarı Windows’ta şifreli saklanıyor; günlüklere, arayüze ve adreslere yazılmıyor. YouTube kapalıyken veya anahtar yokken istek gönderilmiyor, kota dolunca uygulama bekleyip yeniden deniyor',
+      'Anahtarların yanına Türkçe/İngilizce yardım (?): TikTok bağlantı adımları ve YouTube için Google Cloud’da API etkinleştirme, anahtar oluşturma ve kaydetme adımları tıklanabilir bağlantılarla gösteriliyor',
+      'Düzenlenebilir yayın katmanı: çekiliş öğeleri ve hediye animasyonları ayrı şeffaf pencerede veya OBS tarayıcı bağlantısıyla kullanılabiliyor; sürükleme, boyutlandırma, döndürme, kırpma, kilitleme, dikey/yatay yerleşim, hediye tetiklemeli kayar yazılar ve animasyon sırası eklendi'
+    ],
+    en: [
+      'Added YouTube live chat: finds the live stream by channel handle (such as @gamejam_702) and reads comments aloud; skips earlier messages on first connection and waits automatically when offline',
+      'Separate ON/OFF switches for TikTok and YouTube: when both are on, comments enter the same speech queue in arrival order; turning one off keeps the other queue, Scroll Lock and current audio intact',
+      'The YouTube API key is stored encrypted on Windows and never written to logs, the UI or URLs. No requests are sent while YouTube is off or no key is set, and quota errors back off and retry',
+      'Added Turkish/English help (?) next to both switches: TikTok connection steps and YouTube steps for enabling the API in Google Cloud, creating a key and saving it, with clickable links',
+      'Editable stream overlay: giveaway elements and gift animations can be used in a separate transparent window or via an OBS browser URL; dragging, resizing, rotating, cropping, locking, portrait/landscape layouts, gift-triggered scrolling messages and animation sequences were added'
+    ]
+  },
+  {
     version: '1.5.0',
     date: '2026-12-04',
     tr: [
