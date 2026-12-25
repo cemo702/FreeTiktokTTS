@@ -15,9 +15,9 @@ contextBridge.exposeInMainWorld('api', {
   getState: () => ipcRenderer.invoke(IPC.GET_STATE),
   getSettings: () => ipcRenderer.invoke(IPC.GET_SETTINGS),
   setSettings: (patch) => ipcRenderer.invoke(IPC.SET_SETTINGS, patch),
+  setYouTube: (handle, key) => ipcRenderer.invoke(IPC.SET_YOUTUBE, handle, key),
 
-  start: (username) => ipcRenderer.invoke(IPC.START, username),
-  stop: () => ipcRenderer.invoke(IPC.STOP),
+  switchSource: (platform, enabled, username) => ipcRenderer.invoke(IPC.SWITCH_SOURCE, platform, enabled, username),
   speakTest: (text) => ipcRenderer.invoke(IPC.SPEAK_TEST, text),
 
   skipCurrent: () => ipcRenderer.invoke(IPC.QUEUE_SKIP),
@@ -51,6 +51,13 @@ contextBridge.exposeInMainWorld('api', {
   giveawayAnnounceWinners: () => ipcRenderer.invoke(IPC.GIVEAWAY_ANNOUNCE_WINNERS),
   onGiveaway: on(IPC.EVT_GIVEAWAY),
   onGiveawayJoin: on(IPC.EVT_GIVEAWAY_JOIN),
+  overlayGet: () => ipcRenderer.invoke('overlay:get'),
+  overlayUpdate: config => ipcRenderer.invoke('overlay:update', config),
+  overlayOpen: editing => ipcRenderer.invoke('overlay:open', editing),
+  overlayCopyUrl: () => ipcRenderer.invoke('overlay:copy-url'),
+  overlayImport: name => ipcRenderer.invoke('overlay:import', name),
+  overlayTestGift: name => ipcRenderer.invoke('overlay:test-gift', name),
+  overlayTestTicker: id => ipcRenderer.invoke('overlay:test-ticker', id),
 
   // Ses yonetimi
   getVoices: () => ipcRenderer.invoke(IPC.VOICE_INSTALLED),

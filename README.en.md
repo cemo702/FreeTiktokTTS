@@ -6,7 +6,7 @@
 [![Release](https://img.shields.io/github/v/release/cemo702/FreeTiktokTTS?include_prereleases)](https://github.com/cemo702/FreeTiktokTTS/releases)
 [![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-FF813F?logo=buy-me-a-coffee&logoColor=white)](https://buymeacoffee.com/cemo7028)
 
-**A free desktop app that reads TikTok live stream comments aloud with a neural voice (Piper TTS) running entirely on your own computer. No cloud speech service is used — comment text never leaves your machine.**
+**A free desktop app that reads TikTok and YouTube live chat aloud with local Piper TTS voices.** Speech synthesis runs entirely on your computer.
 
 <p align="center">
   <img src="docs/screenshots/main.png" alt="FreeTiktokTTS main screen — live comments in the queue, speech in progress" width="820">
@@ -28,16 +28,37 @@
 - 🧹 **Advanced filters** — profanity masking (mask/\*\*\*/beep/skip), spam & repeat protection, per-user cooldown, blocklist/allowlist, regex rules, link/tag cleanup, skipping Cyrillic-script comments
 - 📋 **Queue control** — ordered reading with adjustable pacing gaps, "read now" / "skip" buttons
 - ⏯️ **Scroll Lock pause** — pause/resume comment reading with one key during a stream, even when the app is in the background or unfocused; comments keep queueing and giveaway/winner announcements are unaffected; the Pause button in the UI is a fallback
+- 🪟 **Stream overlay** — arrange giveaway elements and gift animations in a separate window for OBS or TikTok LIVE Studio
 - 💾 **Persistent comment history** — every comment (read and skipped, with reasons) is written to disk and searchable afterwards, with diacritics-insensitive search
 - 🗣️ **Voice catalog** — dozens of Piper voices downloadable from Hugging Face; a separate voice can be picked for English
 - 🔄 **Auto-update** — the app checks GitHub on launch and installs new releases on restart
 - 🪶 **Lightweight** — UI + engine use ~500 MB of RAM; history runs off disk
 
+## TikTok and YouTube
+
+Use the two **ON/OFF** switches in the live tab. Turn on both to read comments in a shared queue. Turning one off disconnects that source and removes its pending comments. Scroll Lock pauses both together.
+
+- **TikTok:** Enter the username and switch TikTok on. No YouTube key is needed.
+- **YouTube:** Click the channel name. [Enable YouTube Data API v3 in Google Cloud](https://console.cloud.google.com/apis/library/youtube.googleapis.com), create an API key under **Credentials** and restrict it to YouTube Data API v3. Save your `@handle` and key under **Settings → YouTube live chat**. Return to the live tab and switch YouTube on.
+
+YouTube skips earlier messages on connection. While waiting for a stream, the app checks recent uploads once a minute and searches for live videos every 20 minutes. [API quota limits](https://developers.google.com/youtube/v3/determine_quota_cost) can delay connection. No YouTube requests are sent while the switch is off. The viewer count is for TikTok.
+
+## Stream overlay
+
+1. In **Stream Overlay**, select the visible elements and a portrait or landscape layout.
+2. Open the transparent **Edit window** and drag elements into place, resize using corners, rotate, or hold Alt and drag an edge to crop. Select an element and use 🔒 to lock it. Switch to **Open live window** before streaming to hide editing outlines.
+3. In OBS or LIVE Studio, add Window Capture and select the overlay window. Transparency depends on the capture method; verify it in your live preview.
+4. Alternatively, copy the browser source URL and add it as an OBS Browser Source with your desired resolution (e.g. 1080 × 1920 portrait). LIVE Studio support for local links may vary. Keep the application open.
+5. Enter the gift name exactly as TikTok shows it, choose a GIF/PNG/WebP, and use **Test**. Gift effects work even when gift speech is disabled.
+6. Add a scrolling message with an optional gift trigger. Assign different animations before and after the message and use **Test** to preview the sequence. `{gönderen}` is replaced by the sender's name.
+
+The URL works only on this computer and contains a private access token; do not share it. The overlay cannot start if local port 18765 is already in use.
+
 ## Install
 
 1. Download the latest `FreeTiktokTTS-Setup-x.y.z.exe` from [**Releases**](https://github.com/cemo702/FreeTiktokTTS/releases)
 2. Run the installer (per-user install, no admin rights required)
-3. Open the app, type your TikTok username (without @) into **Publisher**, press **Start**
+3. Open the app and [set up TikTok or YouTube](#tiktok-and-youtube).
 
 > Windows may show a SmartScreen warning on first run (unsigned installer): click **"More info" → "Run anyway"**. The app is open source — you can also [build it yourself](#building-for-developers).
 
@@ -84,7 +105,7 @@ The script creates the version tag, pushes `main` and the tag, uploads the insta
 
 ## Legal note
 
-This project is **not affiliated with TikTok or ByteDance**. "TikTok" is a registered trademark of ByteDance Inc. The app uses the open-source [`tiktok-live-connector`](https://github.com/zerodytester/TikTok-Chat-Reader) library to read live events; no data other than the username you type is collected or sent.
+This project is independent of TikTok, ByteDance, YouTube and Google. TikTok connections use the streamer username you enter. When YouTube is on, the app requests channel, stream and chat data from Google APIs. The API key is stored encrypted on Windows and sent only to Google.
 
 ## Credits
 

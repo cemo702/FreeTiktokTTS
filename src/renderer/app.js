@@ -168,7 +168,35 @@ const NUMBER_SETTINGS = ['maxPerMinute', 'queueMax', 'minLength', 'minLetters', 
 const CHECK_SETTINGS = ['blockProfanityUsers', 'readShortComments', 'speakUsername', 'onlyTurkish', 'ignoreOwn', 'readGifts', 'queueAll', 'englishRouting', 'keepBothEngines', 'historyEnabled'];
 
 function bindSettings() {
-  // Yayinci adi: yazarken de kaydedilir (Baslat'a basmadan kapatilsa da hatirlansin)
+  const saveYouTube = async (remove) => {
+    const key = remove ? '' : $('youtubeKey').value.trim() || undefined;
+    const handle = remove ? state.settings.youtubeHandle : $('youtubeHandle').value;
+    const result = await api.setYouTube(handle, key);
+    if (result.ok) {
+      $('youtubeKey').value = '';
+      $('youtubeHandle').value = state.settings.youtubeHandle;
+    }
+    $('youtubeFeedback').classList.toggle('error', !result.ok);
+    $('youtubeFeedback').textContent = t(`youtube.${result.ok ? (remove ? 'removed' : 'saved') : result.error}`);
+  };
+  $('youtubeForm').addEventListener('submit', e => {
+    e.preventDefault();
+    void saveYouTube(false);
+  });
+  $('youtubeForget').addEventListener('click', () => saveYouTube(true));
+  const openCloud = () => api.openExternal('https://console.cloud.google.com/apis/library/youtube.googleapis.com');
+  $('youtubeConsole').addEventListener('click', openCloud);
+  $('helpCloud').addEventListener('click', openCloud);
+  $('helpCredentials').addEventListener('click', () => api.openExternal('https://console.cloud.google.com/apis/credentials'));
+  $('helpOpenSettings').addEventListener('click', () => {
+    $('youtubeHelp').hidePopover();
+    $('youtubeSettings').click();
+  });
+  $('youtubeSettings').addEventListener('click', () => {
+    switchTab('settings');
+    $('youtubeKey').focus();
+  });
+  // Yayinci adi: baglanmadan kapatilsa da hatirlansin.
   let usernameTimer = null;
   const saveUsername = (immediate = false) => {
     const value = ($('username').value || '').trim().replace(/^@/, '');
@@ -356,6 +384,11 @@ function fillSettings(settings) {
   setField('maskToken', settings.maskToken ?? '***');
   setField('blockedUsers', (settings.blockedUsers ?? []).join(' '));
   setField('lastUsername', settings.username ?? '');
+  if (!$('youtubeHandle').value) setField('youtubeHandle', settings.youtubeHandle);
+  $('youtubeKey').placeholder = settings.youtubeKeySaved ? t('youtube.kept') : '';
+  $('youtubeKey').required = !settings.youtubeKeySaved;
+  $('youtubeForget').disabled = !settings.youtubeKeySaved;
+  renderSources();
   $('autoStart').checked = settings.autoStart !== false;
   $('autoStartState').textContent = settings.autoStart !== false ? t('profanity.on') : t('profanity.off');
   $('autoStartState').style.color = settings.autoStart !== false ? 'var(--ok)' : 'var(--muted)';
@@ -411,6 +444,12 @@ function visibleComments() {
   });
 }
 
+function platformBadge(platform) {
+  if (platform === 'youtube') return '<span class="badge youtube">YouTube</span>';
+  if (platform === 'tiktok') return '<span class="badge tiktok">TikTok</span>';
+  return '';
+}
+
 function renderComments() {
   const list = $('commentList');
   if (state.historyMode) {
@@ -424,12 +463,13 @@ function renderComments() {
     return;
   }
   list.innerHTML = rows.slice(-120).map((c) => {
-    const badges = [];
+    const badges = c.platform ? [platformBadge(c.platform)] : [];
     if (c.profanity) badges.push(`<span class="badge profanity">${escapeHtml(t('badge.profanity', { words: c.profanity.matched.join(', ') }))}</span>`);
     if (c.beep) badges.push(`<span class="badge beep">${escapeHtml(t('badge.beep'))}</span>`);
     if (c.status === 'queued') badges.push(`<span class="badge">${escapeHtml(t('badge.queue', { n: c.position ?? '?' }))}</span>`);
     if (c.status === 'speaking') badges.push(`<span class="badge">${escapeHtml(t('badge.speaking'))}</span>`);
     if (c.status === 'spoken') badges.push(`<span class="badge">${escapeHtml(t('badge.spoken'))}</span>`);
+    if (c.status === 'dropped') badges.push(`<span class="badge">${escapeHtml(t('metric.dropped'))}</span>`);
     if (c.status === 'joined') badges.push(`<span class="badge">${escapeHtml(t('giveaway.joinedBadge'))}</span>`);
     if (c.status === 'skipped' && c.reason) badges.push(`<span class="badge reason">${escapeHtml(t(`reason.${c.reason}`))}</span>`);
 
@@ -482,6 +522,7 @@ function renderHistoryRows() {
       <div class="what">${escapeHtml(c.text)}</div>
       ${c.spokenText && c.spokenText !== c.text ? `<div class="say">${escapeHtml(c.spokenText)}</div>` : ''}
       <div class="badges">
+        ${platformBadge(c.platform)}
         <span class="badge">${escapeHtml(statusLabels[c.status] ?? String(c.status ?? ''))}</span>
         ${c.status === 'skipped' && c.reason ? `<span class="badge reason">${escapeHtml(t(`reason.${c.reason}`))}</span>` : ''}
       </div>
@@ -655,6 +696,25 @@ const STATUS_KEYS = {
 };
 const statusText = (code) => t(STATUS_KEYS[code] ?? 'status.closed');
 
+function renderSources() {
+  const tt = state.tiktok ?? { status: 'kapali' };
+  const yt = state.youtube ?? { status: 'kapali' };
+  const configured = state.settings?.youtubeKeySaved;
+  for (const [platform, source] of [['tiktok', tt], ['youtube', yt]]) {
+    const enabled = source.status !== 'kapali';
+    $(`${platform}Switch`).checked = enabled;
+    $(`${platform}Power`).textContent = enabled ? 'ON' : 'OFF';
+  }
+  $('youtubeSettings').textContent = `${state.settings.youtubeHandle} ⚙`;
+  $('statusBadge').className = `status ${tt.status}`;
+  $('statusText').textContent = statusText(tt.status);
+  $('youtubeBadge').className = `status ${yt.status}`;
+  $('youtubeText').textContent = configured ? statusText(yt.status) : t('youtube.setup');
+  $('youtubeBadge').title = yt.reason ? t(`youtube.${yt.reason}`) : `${t('youtube.title')} · ${state.settings?.youtubeHandle}`;
+  renderViewerCount(tt.viewerCount);
+  $('username').disabled = $('lastUsername').disabled = tt.status !== 'kapali';
+}
+
 /** Izleyici sayisi henuz alinmadiysa arayuzde kisa cizgi goster. */
 function renderViewerCount(value) {
   $('mViewers').textContent = typeof value === 'number' && Number.isFinite(value) ? String(value) : '—';
@@ -814,6 +874,7 @@ function playPayload(payload) {
   try {
     const bytes = payload.pcm instanceof Uint8Array ? payload.pcm : new Uint8Array(payload.pcm);
     audio.createStream(payload.queueId, payload.sampleRate);
+    audio.current.platform = payload.platform;
     audio.current.push(bytes);
     audio.current.finish();
     if (payload.queueId === -1) setLog(t('log.testPlayed', { seconds: payload.durationSec.toFixed(2) }), 'ok');
@@ -868,11 +929,13 @@ function drainPendingAudio() {
 
 function wireMainEvents() {
   api.onCommentQueued((c) => addComment({
+    platform: c.platform,
     id: c.id, queueId: c.queueId, userId: c.userId, userName: c.userName, text: c.text,
     spokenText: c.spokenText, status: 'queued', position: c.position, profanity: c.profanity, beep: c.beep
   }));
 
   api.onCommentSkipped((c) => addComment({
+    platform: c.platform,
     id: c.id, userId: c.userId, userName: c.userName, text: c.text,
     status: 'skipped', reason: c.reason, profanity: c.profanity
   }));
@@ -928,14 +991,27 @@ function wireMainEvents() {
     updatePauseUi();
   });
 
-  api.onStatus((status) => {
-    state.sourceStatus = status.status;
-    const badge = $('statusBadge');
-    badge.className = `status ${status.status}`;
-    $('statusText').textContent = statusText(status.status);
-    renderViewerCount(status.viewerCount);
-    $('btnStart').disabled = status.status === 'canli' || status.status === 'baglaniyor';
-    $('btnStop').disabled = status.status === 'kapali';
+  api.onQueueCleared(({ platform }) => {
+    for (const row of state.comments) {
+      if (platform && row.platform !== platform) continue;
+      if (row.status === 'queued' || (platform && row.status === 'speaking' && row.queueId !== audio.current?.jobId)) {
+        row.status = 'dropped';
+        state.speaking.delete(row.queueId);
+      }
+    }
+    renderComments();
+  });
+  api.onStatus(status => {
+    if (status.status === 'kapali') {
+      if (audio.current?.platform === status.platform) audio.stopCurrent();
+      if (state.pendingAudio?.payload.platform === status.platform) state.pendingAudio = null;
+    }
+    if (status.platform === 'youtube') {
+      state.youtube = status;
+      renderYouTubeStatus();
+    }
+    else state.tiktok = status;
+    renderSources();
   });
 
   api.onStats((snapshot) => {
@@ -964,6 +1040,7 @@ function wireMainEvents() {
       renderGiveaway();
     }
     addComment({
+      platform: e.platform,
       id: `gw-${e.participant?.key ?? Date.now()}`,
       userId: e.participant?.userId,
       userName: e.participant?.userName,
@@ -1070,23 +1147,20 @@ function wireControls() {
   }
   $('voiceChip').addEventListener('click', () => switchTab('settings'));
 
-  $('btnStart').addEventListener('click', async () => {
-    await initAudio();
-    const username = $('username').value.trim();
-    if (!username) {
-      setLog(t('log.enterStreamer'), 'error');
-      return;
-    }
-    setLog(t('log.connecting', { user: username }));
-    const result = await api.start(username);
-    if (!result.ok) setLog(result.error ?? t('log.connectFailed'), 'error');
-  });
-
-  $('btnStop').addEventListener('click', async () => {
-    audio.stopCurrent();
-    await api.stop();
-    setLog(t('log.stopped'));
-  });
+  for (const platform of ['tiktok', 'youtube']) {
+    const control = $(`${platform}Switch`);
+    control.addEventListener('change', async () => {
+      const enabled = control.checked;
+      if (enabled) void initAudio();
+      const result = await api.switchSource(platform, enabled, $('username').value);
+      if (!result.ok) {
+        renderSources();
+        if (result.setup) $('youtubeSettings').click();
+        else $('username').focus();
+        if (result.error) setLog(result.error, 'error');
+      }
+    });
+  }
 
   $('btnTest').addEventListener('click', async () => {
     await initAudio();
@@ -1269,6 +1343,7 @@ function wireControls() {
   });
 
   document.addEventListener('keydown', (event) => {
+    if (event.target.closest('.help-trigger, .source-help')) return;
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (event.code === 'Space') {
@@ -1359,10 +1434,14 @@ function relocalize() {
   renderQueue(state.snapshot ?? { queue: [] });
   renderGiveaway();
   renderChangelog();
+  renderYouTubeStatus();
   if (state.appVersion) $('aboutVersion').textContent = t('about.versionLabel', { version: state.appVersion });
-  if (state.sourceStatus) {
-    $('statusText').textContent = statusText(state.sourceStatus);
-  }
+}
+
+function renderYouTubeStatus() {
+  const yt = state.youtube;
+  $('youtubeFeedback').classList.toggle('error', yt?.status === 'hata');
+  $('youtubeFeedback').textContent = yt?.reason ? t(`youtube.${yt.reason}`) : statusText(yt?.status);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1389,12 +1468,10 @@ async function boot() {
   renderChangelog();
   window.__tts = { audio, state, api, t: () => t };
 
-  if (state0.source?.status) {
-    state.sourceStatus = state0.source.status;
-    $('statusText').textContent = statusText(state0.source.status);
-    $('statusBadge').className = `status ${state0.source.status}`;
-    renderViewerCount(state0.source.viewerCount);
-  }
+  state.tiktok = state0.source;
+  state.youtube = state0.youtube;
+  renderSources();
+  renderYouTubeStatus();
   renderQueue(state0.snapshot ?? { queue: [] });
   state.paused = Boolean(state0.snapshot?.paused);
   updatePauseUi();

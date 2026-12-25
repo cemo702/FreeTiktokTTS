@@ -1,7 +1,7 @@
 /**
  * Electron ana sureci: pencere, IPC, TikTok kaynagi, TTS motoru, is hatti.
  */
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, safeStorage, session, shell } from 'electron';
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,11 +14,13 @@ import { waitForEngine } from './engine-wait.js';
 import updaterPkg from 'electron-updater';
 const { autoUpdater } = updaterPkg;
 import { TikTokSource } from './tiktok-source.js';
+import { YouTubeSource } from './youtube-source.js';
 import { Pipeline } from './pipeline.js';
 import { CommentStore } from './comment-store.js';
 import { VoiceManager, formatBytes } from './voice-manager.js';
 import { Giveaway, isJoinComment } from './giveaway.js';
 import { Announcer } from './announcer.js';
+import { OverlayService, OVERLAY_ITEMS, overlayPreviewUrl, overlayWindowAppearance } from './overlay.js';
 import { createTranslator, resolveLanguage } from '../shared/i18n.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -86,8 +88,12 @@ class App {
 
   constructor() {
     this.window = null;
+    this.overlayWindow = null;
+    this.overlay = null;
     this.settings = loadSettings();
     this.source = new TikTokSource({ t: (key, vars) => this.#t(key, vars) });
+    this.youtube = new YouTubeSource();
+    this.manualSwitch = false;
     this.tts = null;
     this.ttsEn = null; // Ingilizce yorumlar icin ikinci motor (tembel baslatilir)
     this.englishVoice = null;
@@ -193,23 +199,26 @@ class App {
   async init() {
     this.#createWindow();
 
-    this.source.on('comment', (comment) => this.#handleComment(comment));
-    this.source.on('event', (event) => this.pipeline?.ingest(event));
+    for (const [platform, source] of [['tiktok', this.source], ['youtube', this.youtube]]) {
+      source.on('comment', comment => this.#handleComment({ ...comment, platform }));
+      source.on('status', status => this.#send(IPC.EVT_STATUS, { ...status, platform }));
+      source.on('streamEnd', () => {
+        this.pipeline.clearPlatform(platform);
+        this.#log('log.streamQueueCleared', { platform: platform === 'youtube' ? 'YouTube' : 'TikTok' });
+      });
+    }
+    this.youtube.on('status', ({ reason }) => {
+      if (reason) this.#log(`youtube.${reason}`, null, reason === 'chat' ? 'info' : 'error');
+    });
+    this.source.on('event', (event) => this.pipeline?.ingest({ ...event, platform: 'tiktok' }));
+    this.source.on('gift', (event) => {
+      // Streak gifts send intermediate updates; emit once when the streak ends.
+      if (Number(event.giftType) === 1 && (event.repeatEnd === false || event.repeatEnd === 0)) return;
+      this.overlay?.broadcast('gift', event);
+    });
     this.source.on('log', (message) => this.#logRaw(message));
-    this.source.on('status', (status) => this.#send(IPC.EVT_STATUS, status));
     this.source.on('connected', (info) => {
       this.#log('log.connected', { user: info.username });
-      this.pipeline?.start(); // yayin (yeniden) acildi: is hatti devam eder
-    });
-    this.source.on('streamEnd', () => {
-      // Yayin kapandi: aktif cumle biter ama birikmis kuyruk okunmaz
-      // ('dropped' olarak gecmise yazilir). Yeniden baglanma denemelerinde
-      // TikTok'un gonderdigi eski yorum paketi de msgId tekrar korumasina
-      // takilir: kapali yayinda eski yorum tekrar okunmaz.
-      this.pipeline?.clearQueue();
-      this.pipeline?.pause();
-      this.#setPaused(false, { silent: true });
-      this.#log('log.streamQueueCleared');
     });
 
     this.pipeline = new Pipeline({ tts: this.#ttsProxy(), getSettings: () => this.settings, resolveTts: (lang) => this.#resolveTts(lang) });
@@ -226,6 +235,13 @@ class App {
     void this.store.trim(); // acilista bir kez: tavan astiysa en yenileri tut
 
     this.#initGiveaway();
+    this.overlay = new OverlayService({
+      directory: path.join(app.getPath('userData'), 'overlay'),
+      rendererDir: path.join(__dirname, '..', 'renderer'),
+      getGiveaway: () => this.giveaway?.snapshot({ full: true }) ?? null
+    });
+    // OBS kaynagi uygulama tekrar acildiginda elle pencere acilmasini beklemez.
+    try { await this.overlay.start(); } catch (err) { console.warn('[overlay] sunucu baslatilamadi:', err.message); }
     this.#wirePipelineEvents();
     this.#wireIpc();
     this.#initUpdater();
@@ -304,13 +320,10 @@ async #applyVoice(voice, { announce = true } = {}) {
    * TTS motoru hazir olmasa da baglanti kurulur; is hatti motoru bekler.
    */
   async #maybeAutoStart() {
-    const { autoStart, username } = this.settings;
-    if (!autoStart) return;
-    if (!username) {
-      // Ayar acik ama kayitli yayinci yok: nedenini belirt, sessizce gecme.
-      this.#log('log.autoStartNoUser');
-      return;
-    }
+    const { autoStart, username, tiktokEnabled, youtubeEnabled, youtubeKeyEncrypted } = this.settings;
+    if (!autoStart || this.manualSwitch) return;
+    if (youtubeEnabled && youtubeKeyEncrypted) this.#startYouTube();
+    if (!tiktokEnabled || !username) return;
     this.#log('log.autoStart', { user: username });
     this.pipeline.start();
     try {
@@ -318,6 +331,51 @@ async #applyVoice(voice, { announce = true } = {}) {
     } catch (err) {
       this.#log('log.autoStartFailed', { message: err.message }, 'error');
     }
+  }
+
+  #publicSettings() {
+    const { youtubeKeyEncrypted, ...settings } = this.settings;
+    return { ...settings, youtubeKeySaved: Boolean(youtubeKeyEncrypted) };
+  }
+
+  #startYouTube() {
+    const { youtubeHandle, youtubeKeyEncrypted } = this.settings;
+    if (!youtubeKeyEncrypted) return false;
+    try {
+      const key = safeStorage.decryptString(Buffer.from(youtubeKeyEncrypted, 'base64'));
+      this.pipeline.start();
+      this.youtube.start(youtubeHandle, key);
+      return true;
+    } catch {
+      this.#log('youtube.storage', null, 'error');
+      return false;
+    }
+  }
+
+  async #switchSource(platform, enabled, username) {
+    if (!['youtube', 'tiktok'].includes(platform) || typeof enabled !== 'boolean') return { ok: false };
+    const yt = platform === 'youtube';
+    const source = yt ? this.youtube : this.source;
+    const name = String(username ?? this.settings.username).trim().replace(/^@/, '');
+    if (enabled && !yt && !name) return { ok: false, error: this.#t('log.enterStreamer') };
+    if (enabled && yt && !this.settings.youtubeKeyEncrypted) return { ok: false, setup: true };
+    this.manualSwitch = true;
+    this.#saveSettings({ [`${platform}Enabled`]: enabled, ...(!yt && enabled ? { username: name } : {}) });
+    if (!enabled) {
+      await source.stop();
+      this.pipeline.clearPlatform(platform);
+      if (this.source.stopped && this.youtube.getStatus().status === 'kapali') {
+        this.pipeline.clearQueue();
+        this.pipeline.pause();
+        this.#setPaused(false, { silent: true });
+      }
+    } else if (yt) {
+      if (!this.#startYouTube()) return { ok: false, setup: true, error: this.#t('youtube.storage') };
+    } else {
+      this.pipeline.start();
+      await this.source.start(name);
+    }
+    return { ok: true };
   }
 
   /**
@@ -483,7 +541,7 @@ async #applyVoice(voice, { announce = true } = {}) {
       forward(IPC.EVT_COMMENT_QUEUED)(e);
       // Nihai statu sonradan belli olur: speech-audio -> spoken, silme -> dropped
       this.pendingComments.set(e.queueId, {
-        id: e.id, userId: e.userId, userName: e.userName, text: e.text,
+        id: e.id, platform: e.platform, userId: e.userId, userName: e.userName, text: e.text,
         spokenText: e.spokenText ?? '', at: e.at, status: 'queued', reason: null
       });
       this.#prunePending();
@@ -505,8 +563,12 @@ async #applyVoice(voice, { announce = true } = {}) {
     });
     p.on('queue-cleared', (e) => {
       forward(IPC.EVT_QUEUE_CLEARED)(e);
-      for (const rec of this.pendingComments.values()) { rec.status = 'dropped'; this.#storeComment(rec); }
-      this.pendingComments.clear();
+      for (const [id, rec] of this.pendingComments) {
+        if (e.platform && rec.platform !== e.platform) continue;
+        rec.status = 'dropped';
+        this.#storeComment(rec);
+        this.pendingComments.delete(id);
+      }
     });
     p.on('settings-mutated', (settings) => this.#saveSettings(settings));
     p.on('speech-error', (e) => {
@@ -609,6 +671,7 @@ async #applyVoice(voice, { announce = true } = {}) {
         const result = this.giveaway.join(comment);
         if (result.accepted) {
           this.#send(IPC.EVT_GIVEAWAY_JOIN, {
+            platform: comment.platform,
             participant: result.participant,
             count: this.giveaway.participants.length,
             text: String(comment.text ?? ''),
@@ -629,7 +692,8 @@ async #applyVoice(voice, { announce = true } = {}) {
     const streamer = String(this.settings.username ?? '').trim().toLocaleLowerCase('tr');
 
     if (this.settings.ignoreOwn !== false) {
-      if ((id && (id === own || id === streamer)) || (name && name === streamer)) return true;
+      if (comment.isOwner || (comment.platform !== 'youtube' &&
+          ((id && (id === own || id === streamer)) || (name && name === streamer)))) return true;
     }
 
     const blocked = (this.settings.blockedUsers ?? [])
@@ -702,9 +766,68 @@ async #applyVoice(voice, { announce = true } = {}) {
   }
 
   #wireIpc() {
+    const mainOnly = event => {
+      if (event.sender !== this.window?.webContents) throw new Error('Yetkisiz pencere');
+    };
+    ipcMain.handle('overlay:get', event => { mainOnly(event); return this.overlay.snapshot(); });
+    ipcMain.handle('overlay:update', (event, config) => { mainOnly(event); return this.overlay.update(config); });
+    ipcMain.handle('overlay:open', async (event, editing) => {
+      mainOnly(event);
+      const url = await this.overlay.start();
+      if (!this.overlayWindow || this.overlayWindow.isDestroyed()) {
+        this.overlayWindow = new BrowserWindow({
+          width: this.overlay.config.orientation === 'portrait' ? 450 : 960,
+          height: this.overlay.config.orientation === 'portrait' ? 800 : 540,
+          minWidth: 250, minHeight: 200, ...overlayWindowAppearance(),
+          title: 'FreeTiktokTTS Yayın Katmanı', autoHideMenuBar: true,
+          webPreferences: { preload: path.join(__dirname, '..', 'preload', 'overlay.mjs'), contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false }
+        });
+        this.overlayWindow.on('closed', () => { this.overlayWindow = null; });
+        this.overlayWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        this.overlayWindow.webContents.on('will-navigate', (e, target) => {
+          if (!target.startsWith(url)) e.preventDefault();
+        });
+      }
+      if (this.overlay.config.orientation === 'portrait') this.overlayWindow.setSize(450, 800);
+      else this.overlayWindow.setSize(960, 540);
+      await this.overlayWindow.loadURL(overlayPreviewUrl(url, editing));
+      this.overlayWindow.show();
+      return true;
+    });
+    ipcMain.handle('overlay:position', (event, { orientation, id, layout, locked } = {}) => {
+      if (event.sender !== this.overlayWindow?.webContents || !['portrait', 'landscape'].includes(orientation) || ![...OVERLAY_ITEMS, ...this.overlay.config.tickers.map(t => t.id)].includes(id)) throw new Error('Yetkisiz işlem');
+      const config = structuredClone(this.overlay.config);
+      if (typeof locked === 'boolean') config.locked[id] = locked;
+      else if (!config.locked[id] && layout && typeof layout === 'object') config.layouts[orientation][id] = layout;
+      return this.overlay.update(config);
+    });
+    ipcMain.handle('overlay:copy-url', async event => {
+      mainOnly(event);
+      const url = await this.overlay.start();
+      clipboard.writeText(url);
+      return url;
+    });
+    ipcMain.handle('overlay:import', async (event, name) => {
+      mainOnly(event);
+      const result = await dialog.showOpenDialog(this.window, { properties: ['openFile'], filters: [{ name: 'GIF / PNG / WebP', extensions: ['gif', 'png', 'webp'] }] });
+      if (result.canceled || !result.filePaths[0]) return null;
+      return this.overlay.importGift(name, result.filePaths[0]);
+    });
+    ipcMain.handle('overlay:test-gift', async (event, name) => {
+      mainOnly(event);
+      await this.overlay.start();
+      this.overlay.broadcast('gift', { userName: 'Test kullanıcı', giftName: String(name || 'Gül').slice(0, 100), count: 3 });
+    });
+    ipcMain.handle('overlay:test-ticker', async (event, id) => {
+      mainOnly(event);
+      if (!this.overlay.config.tickers.some(t => t.id === id)) throw new Error('Kayar yazı bulunamadı');
+      await this.overlay.start();
+      this.overlay.broadcast('ticker', { id, userName: 'Test kullanıcı', count: 1 });
+    });
     ipcMain.handle(IPC.GET_STATE, () => ({
-      settings: this.settings,
+      settings: this.#publicSettings(),
       source: this.source.getStatus(),
+      youtube: this.youtube.getStatus(),
       snapshot: this.pipeline.getSnapshot(),
       engine: {
         ready: Boolean(this.tts?.ready),
@@ -720,31 +843,43 @@ async #applyVoice(voice, { announce = true } = {}) {
       logs: this.logBuffer.slice(-200)
     }));
 
-    ipcMain.handle(IPC.GET_SETTINGS, () => this.settings);
-    ipcMain.handle(IPC.SET_SETTINGS, (_e, patch) => this.#saveSettings(patch ?? {}));
-
-    ipcMain.handle(IPC.START, async (_e, username) => {
-      const name = String(username ?? this.settings.username).trim().replace(/^@/, '');
-      if (!name) return { ok: false, error: this.#t('log.enterStreamer') };
-      await this.#saveSettings({ username: name });
-      this.pipeline.start();
+    ipcMain.handle(IPC.GET_SETTINGS, () => this.#publicSettings());
+    ipcMain.handle(IPC.SET_SETTINGS, (_e, patch) => {
+      const { youtubeHandle, youtubeKeyEncrypted, youtubeEnabled, tiktokEnabled, ...rest } = patch ?? {};
+      return this.#saveSettings(rest);
+    });
+    ipcMain.handle(IPC.SET_YOUTUBE, (_e, handle, key) => {
+      const name = String(handle ?? '').trim().replace(/^@/, '');
+      if (!name || /[\s/@?#]/.test(name)) return { ok: false, error: 'channel' };
+      let encrypted = this.settings.youtubeKeyEncrypted;
       try {
-        await this.source.start(name);
-        return { ok: true };
+        // undefined keeps the existing key; an explicit empty string removes it.
+        if (key === '') encrypted = '';
+        else if (key !== undefined) {
+          if (!key.trim() || !/^[\w-]+$/.test(key.trim())) return { ok: false, error: 'key' };
+          if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'storage' };
+          encrypted = safeStorage.encryptString(key.trim()).toString('base64');
+        }
+        this.#saveSettings({ youtubeHandle: `@${name}`, youtubeKeyEncrypted: encrypted,
+          youtubeEnabled: Boolean(encrypted && this.settings.youtubeEnabled) });
+      } catch {
+        return { ok: false, error: 'storage' };
+      }
+      if (this.youtube.getStatus().status !== 'kapali') {
+        this.youtube.stop();
+        this.pipeline.clearPlatform('youtube');
+        if (encrypted) this.#startYouTube();
+      }
+      return { ok: true };
+    });
+
+    ipcMain.handle(IPC.SWITCH_SOURCE, async (_e, platform, enabled, username) => {
+      try {
+        return await this.#switchSource(platform, enabled, username);
       } catch (err) {
         this.#log('log.startFailed', { message: err.message }, 'error');
         return { ok: false, error: err.message };
       }
-    });
-
-    ipcMain.handle(IPC.STOP, async () => {
-      await this.source.stop();
-      // Kuyruk da bosaltilir: bir sonraki baglanmada onceki oturumun birikmis
-      // yorumlari ("eski yorumlar") tekrar okunmasin.
-      this.pipeline.clearQueue();
-      this.pipeline.pause();
-      this.#setPaused(false, { silent: true });
-      return { ok: true };
     });
 
     ipcMain.handle(IPC.SPEAK_TEST, async (_e, text) => {
@@ -1205,8 +1340,9 @@ async #applyVoice(voice, { announce = true } = {}) {
       }
       this.source.t = (key, vars) => this.#t(key, vars);
     }
-    this.#send(IPC.EVT_SETTINGS, this.settings);
-    return this.settings;
+    const settings = this.#publicSettings();
+    this.#send(IPC.EVT_SETTINGS, settings);
+    return settings;
   }
 
   #log(key, vars = null, level = 'info') {
@@ -1244,6 +1380,7 @@ async #applyVoice(voice, { announce = true } = {}) {
 
   #send(channel, payload) {
     if (this.window && !this.window.isDestroyed()) this.window.webContents.send(channel, payload);
+    if (channel === IPC.EVT_GIVEAWAY || channel === IPC.EVT_GIVEAWAY_JOIN) this.overlay?.broadcast('state', this.overlay.snapshot());
   }
 
   #createWindow() {
@@ -1268,15 +1405,18 @@ async #applyVoice(voice, { announce = true } = {}) {
     });
     this.window.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
     if (isDev) this.window.webContents.openDevTools({ mode: 'detach' });
-    this.window.on('closed', () => { this.window = null; });
+    this.window.on('closed', () => { this.window = null; this.overlayWindow?.close(); });
   }
 
   async shutdown() {
+    this.overlay?.close();
     clearInterval(this.statsTimer);
     clearInterval(this.giveawayTimer);
     clearTimeout(this.giveawayAnnounceTimer);
     clearTimeout(this.englishUnloadTimer);
     this.announcer?.stop();
+    this.manualSwitch = true;
+    this.youtube.stop();
     await this.source.stop(); // once kaynak dursun: yeni yorum gelmesin
     // Gecmis kaybi yok: bekleyen yorumlari yaz, tamponu diske dok
     for (const rec of this.pendingComments.values()) this.#storeComment(rec);

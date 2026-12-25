@@ -6,10 +6,10 @@
 [![Release](https://img.shields.io/github/v/release/cemo702/FreeTiktokTTS?include_prereleases)](https://github.com/cemo702/FreeTiktokTTS/releases)
 [![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-FF813F?logo=buy-me-a-coffee&logoColor=white)](https://buymeacoffee.com/cemo7028)
 
-**TikTok canlı yayın yorumlarını, tamamı bilgisayarında çalışan yapay zekâ sesiyle (Piper TTS) okuyan ücretsiz masaüstü uygulaması.** İnternet üzerinden ses servisi kullanmaz; hiçbir yorum metni dışarı gitmez.
+**TikTok ve YouTube canlı yayın yorumlarını bilgisayarında çalışan Piper TTS ile okuyan ücretsiz masaüstü uygulaması.** Seslendirme için bulut hizmeti kullanmaz.
 
 <p>
-<em>Free TikTok live comment reader: reads live stream comments aloud with a fully local Piper TTS voice. No cloud, no external speech service — your data never leaves your machine.</em>
+<em>Free TikTok and YouTube live chat reader with local Piper TTS voices.</em>
 </p>
 
 <p align="center">
@@ -32,16 +32,37 @@
 - 🧹 **Gelişmiş filtreler** — küfür maskeleme (mask/\*\*\*/beep/atla), spam ve tekrar koruması, kullanıcı soğutması, kara liste/beyaz liste, regex kuralları, link/etiket temizleme, Kiril alfabesiyle yazılan yorumları atlama
 - 📋 **Kuyruk kontrolü** — sıralı okuma, temposu ayarlanabilir boşluklar, "hemen oku"/"atla" düğmeleri
 - ⏯️ **Scroll Lock ile duraklat** — yayın sırasında yorum okumayı tek tuşla duraklat/devam ettir; uygulama arka planda veya odakta değilken de çalışır, yorumlar kuyruğa alınmaya devam eder, çekiliş/kazanan anonsları etkilenmez; arayüzdeki Duraklat düğmesi yedektir
+- 🪟 **Yayın katmanı** — çekiliş öğelerini ve hediye animasyonlarını ayrı bir pencerede düzenleyip OBS veya TikTok LIVE Studio'da yayın üzerine yerleştir
 - 💾 **Kalıcı yorum geçmişi** — tüm yorumlar (okunan + atlanan + sebepler) diske yazılır; Türkçe karakter duyarsız arama ile geriye dönük bulunur
 - 🗣️ **Ses kataloğu** — Hugging Face'ten onlarca Piper sesi indirilebilir; İngilizce için ayrı ses seçilebilir
 - 🔄 **Otomatik güncelleme** — yeni sürüm GitHub'a düşünce uygulama kendisi haber verir
 - 🪶 **Hafif** — arayüz + motor ~500 MB RAM; geçmiş özelliği disk üstünde çalışır
 
+## TikTok ve YouTube
+
+**Yayın** sekmesindeki iki kaydırmalı anahtarla istediğiniz platformu **ON** konumuna getirin. İkisi de açıksa yorumlar aynı seslendirme kuyruğuna girer. **OFF** yalnızca o platformun bağlantısını keser ve bekleyen yorumlarını kaldırır. Scroll Lock her iki platformu birlikte duraklatır.
+
+- **TikTok:** Kullanıcı adınızı yazıp TikTok’u açın. YouTube anahtarı gerekmez.
+- **YouTube:** Kanal adına tıklayın. [Google Cloud’da YouTube Data API v3’ü etkinleştirin](https://console.cloud.google.com/apis/library/youtube.googleapis.com), **Kimlik bilgileri** bölümünde API anahtarı oluşturup kullanımını YouTube Data API v3 ile sınırlayın. **Settings → YouTube canlı sohbeti** bölümünde `@kanal` adını ve anahtarı kaydedin. Yayın sekmesine dönüp YouTube’u açın.
+
+YouTube ilk bağlantıda eski mesajları atlar. Yayın yokken son videoları dakikada bir kontrol eder, ayrıca 20 dakikada bir canlı yayın araması yapar. [API kotası](https://developers.google.com/youtube/v3/determine_quota_cost) dolarsa bağlantı gecikebilir. YouTube kapalıyken istek gönderilmez. İzleyici sayacı TikTok’a aittir.
+
+## Yayın katmanı
+
+1. **Yayın Katmanı** sekmesinde gösterilecek öğeleri seçin ve dikey/yatay yerleşimi belirleyin.
+2. **Pencereyi düzenle** ile şeffaf pencereyi açın; öğeleri sürükleyin, köşelerinden boyutlandırın, döndürün veya Alt tuşuyla kenarlarından kırpın. Öğeyi seçip 🔒 ile kilitleyin. Yayından önce **Yayın penceresini aç** ile düzenleme işaretlerini gizleyin.
+3. OBS veya LIVE Studio'da Pencere Yakalama ile bu pencereyi seçin. Şeffaflık yakalama yöntemine göre değişebilir; gerçek yayın önizlemesinde kontrol edin.
+4. OBS için **Tarayıcı bağlantısını kopyala** düğmesini kullanabilir, Tarayıcı Kaynağı ekleyip çözünürlüğü yayınınıza göre ayarlayabilirsiniz (ör. dikey 1080 × 1920). LIVE Studio'da yerel bağlantı desteği sürüme göre değişebilir. Uygulama açık kalmalıdır.
+5. Hediye adını TikTok'taki adıyla girip GIF/PNG/WebP seçin; **Test et** ile deneyin. Hediye seslendirmesi kapalı olsa da efektler gösterilir.
+6. **Kayar yazı ekle** ile metin ve isteğe bağlı tetikleyici hediye belirleyin. Önce/sonra kutularına farklı animasyonlar seçebilir ve sırayı **Test et** ile deneyebilirsiniz. `{gönderen}` gönderen kişinin adıyla değiştirilir.
+
+Bağlantı yalnızca bu bilgisayarda çalışır ve özel bir erişim anahtarı içerir; paylaşmayın. 18765 numaralı yerel port kullanımda ise katman başlatılamaz.
+
 ## Kurulum
 
 1. [**Releases**](https://github.com/cemo702/FreeTiktokTTS/releases) sayfasından en yeni `FreeTiktokTTS-Setup-x.y.z.exe` dosyasını indir
 2. Kur — varsayılan ayarlarla (kullanıcı başına kurulum, yönetici hakkı gerekmez)
-3. Uygulamayı aç, **Yayıncı** alanına TikTok kullanıcı adını ( @ olmadan ) yaz, **Başlat** de
+3. Uygulamayı açıp [TikTok veya YouTube bağlantısını](#tiktok-ve-youtube) ayarla.
 
 > Windows ilk seferde SmartScreen uyarısı gösterebilir (imzasız kurulum): **"Daha fazla bilgi" → "Yine de çalıştır"** de. Uygulama açık kaynaklıdır; istersen [kaynak koddan kendin derleyebilirsin](#derleme-geliştiriciler-için).
 
@@ -88,7 +109,7 @@ Script sürüm etiketini oluşturur, `main` dalını ve etiketi push eder, insta
 
 ## Yasal not
 
-Bu proje **TikTok veya ByteDance ile bağlantılı değildir**. "TikTok", ByteDance Inc.'in tescilli markasıdır. Uygulama, TikTok'un yayın olaylarını okuyan açık kaynak [`tiktok-live-connector`](https://github.com/zerodytester/TikTok-Chat-Reader) kütüphanesini kullanır; kullanıcı adı dışında hiçbir veri toplanmaz veya gönderilmez.
+Bu proje TikTok, ByteDance, YouTube veya Google ile bağlantılı değildir. TikTok için kullanıcının girdiği yayıncı adı kullanılır. YouTube açıkken kanal, yayın ve sohbet bilgileri Google API’lerinden istenir. API anahtarı Windows’ta şifreli saklanır ve yalnızca Google’a gönderilir.
 
 ## Krediler
 

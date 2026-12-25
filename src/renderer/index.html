@@ -10,6 +10,7 @@
   <nav class="tabs">
     <button class="tab-btn active" data-tab="live" data-i18n="tab.live">Yayın</button>
     <button class="tab-btn" data-tab="giveaway" data-i18n="tab.giveaway">Çekiliş</button>
+    <button class="tab-btn" data-tab="overlay" data-i18n="overlay.tab">Yayın Katmanı</button>
     <button class="tab-btn" data-tab="settings" data-i18n="tab.settings">Settings</button>
     <button class="tab-btn" data-tab="about" data-i18n="about.title">Hakkında</button>
     <button class="voice-chip" id="voiceChip" title="Aktif ses"></button>
@@ -28,13 +29,45 @@
         </div>
 
         <div class="connection">
-          <label class="field">
-            <span data-i18n="header.streamer">Yayıncı</span>
-            <input id="username" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="header.streamerPlaceholder" />
-          </label>
-          <button id="btnStart" class="primary" data-i18n="btn.start">Başlat</button>
-          <button id="btnStop" class="ghost" disabled data-i18n="btn.stop">Durdur</button>
-          <div class="status" id="statusBadge"><span class="dot"></span><span id="statusText">kapalı</span></div>
+          <div class="source-status">
+            <label class="toggle">
+              <input id="tiktokSwitch" type="checkbox" role="switch" aria-label="TikTok" />
+              <span class="switch" aria-hidden="true"></span><b id="tiktokPower">OFF</b> TikTok
+            </label>
+            <button type="button" class="help-trigger" popovertarget="tiktokHelp" aria-labelledby="tiktokHelpTitle" data-i18n-title="help.tiktok">?</button>
+            <input id="username" type="text" autocomplete="off" spellcheck="false" aria-label="TikTok" data-i18n-placeholder="header.streamerPlaceholder" />
+            <div class="status" id="statusBadge"><span class="dot"></span><span id="statusText"></span></div>
+            <label class="toggle">
+              <input id="youtubeSwitch" type="checkbox" role="switch" aria-label="YouTube" />
+              <span class="switch" aria-hidden="true"></span><b id="youtubePower">OFF</b> YouTube
+            </label>
+            <button type="button" class="help-trigger" popovertarget="youtubeHelp" aria-labelledby="youtubeHelpTitle" data-i18n-title="help.youtube">?</button>
+            <button type="button" id="youtubeSettings" data-i18n-title="youtube.title"></button>
+            <div class="status" id="youtubeBadge"><span class="dot"></span><span id="youtubeText"></span></div>
+          </div>
+          <aside popover id="tiktokHelp" class="source-help" aria-labelledby="tiktokHelpTitle">
+            <button type="button" class="help-close" popovertarget="tiktokHelp" popovertargetaction="hide" data-i18n-title="help.close"><span aria-hidden="true">×</span></button>
+            <h3 id="tiktokHelpTitle" data-i18n="help.tiktok"></h3>
+            <ol>
+              <li data-i18n="help.tiktok.name"></li>
+              <li data-i18n="help.tiktok.connect"></li>
+              <li data-i18n="help.tiktok.wait"></li>
+            </ol>
+            <p data-i18n="help.tiktok.login"></p>
+          </aside>
+          <aside popover id="youtubeHelp" class="source-help" aria-labelledby="youtubeHelpTitle">
+            <button type="button" class="help-close" popovertarget="youtubeHelp" popovertargetaction="hide" data-i18n-title="help.close"><span aria-hidden="true">×</span></button>
+            <h3 id="youtubeHelpTitle" data-i18n="help.youtube"></h3>
+            <ol>
+              <li><button type="button" id="helpCloud" data-i18n="youtube.console"></button> <span data-i18n="help.youtube.project"></span></li>
+              <li data-i18n="help.youtube.enable"></li>
+              <li><button type="button" id="helpCredentials" data-i18n="help.youtube.credentials"></button> <span data-i18n="help.youtube.create"></span></li>
+              <li data-i18n="help.youtube.restrict"></li>
+              <li data-i18n="help.youtube.save"></li>
+            </ol>
+            <p data-i18n="help.youtube.quota"></p>
+            <button type="button" id="helpOpenSettings" data-i18n="help.youtube.settings"></button>
+          </aside>
           <div class="status paused hidden" id="pauseBadge" data-i18n-title="pause.hint">
             <span class="dot"></span>
             <span data-i18n="pause.badge">Yorumlar duraklatıldı</span>
@@ -350,6 +383,27 @@
       <div class="settings-wrap">
         <div class="tab-col">
 
+        <form class="card" id="youtubeForm">
+          <h3 data-i18n="youtube.title"></h3>
+          <div class="grid-2">
+            <label class="field">
+              <span data-i18n="youtube.handle"></span>
+              <input id="youtubeHandle" type="text" autocomplete="off" spellcheck="false" required />
+            </label>
+            <label class="field">
+              <span data-i18n="youtube.apiKey"></span>
+              <input id="youtubeKey" type="password" autocomplete="new-password" spellcheck="false" />
+            </label>
+          </div>
+          <p class="note" data-i18n="youtube.help"></p>
+          <div class="row-actions-inline">
+            <button type="submit" class="primary" data-i18n="youtube.save"></button>
+            <button type="button" id="youtubeConsole" data-i18n="youtube.console"></button>
+            <button type="button" id="youtubeForget" data-i18n="youtube.forget"></button>
+          </div>
+          <p class="note" role="status" id="youtubeFeedback"></p>
+        </form>
+
         <section class="card">
           <h3 data-i18n="settings.voiceManager">Ses yönetimi</h3>
           <div class="grid-2">
@@ -412,6 +466,49 @@
     </section>
 
     <!-- ========================== SEKME 3: HAKKINDA ========================== -->
+    <section class="tab-panel" id="tab-overlay">
+      <div class="overlay-settings">
+        <h2 data-i18n="overlay.heading">Yayın Katmanı</h2>
+        <p data-i18n="overlay.help">Ayrı pencereyi OBS veya TikTok LIVE Studio'da Pencere Yakalama ile seçin. Yerleşimi düzenlemek için Düzenle'ye basın, yayına geçmeden Yayın moduna dönün.</p>
+        <div class="overlay-row">
+          <button id="overlayEdit" class="primary" data-i18n="overlay.edit">Pencereyi düzenle</button>
+          <button id="overlayLive" class="ghost" data-i18n="overlay.live">Yayın penceresini aç</button>
+          <button id="overlayCopy" class="ghost" data-i18n="overlay.copy">Tarayıcı bağlantısını kopyala</button>
+        </div>
+        <p class="note" data-i18n="overlay.capture">OBS: Tarayıcı Kaynağı veya Pencere Yakalama. LIVE Studio: Pencere Yakalama veya desteklenirse Bağlantı. Şeffaflığı yayın önizlemesinde kontrol edin.</p>
+        <label class="field"><span data-i18n="overlay.orientation">Yerleşim</span>
+          <select id="overlayOrientation"><option value="portrait" data-i18n="overlay.portrait">Dikey 9:16</option><option value="landscape" data-i18n="overlay.landscape">Yatay 16:9</option></select>
+        </label>
+        <h3 data-i18n="overlay.elements">Gösterilecek öğeler</h3>
+        <div class="overlay-checks">
+          <label><input type="checkbox" data-overlay-item="title"> <span data-i18n="overlay.title">Çekiliş başlığı</span></label>
+          <label><input type="checkbox" data-overlay-item="join"> <span data-i18n="overlay.join">Katılma metni</span></label>
+          <label><input type="checkbox" data-overlay-item="timer"> <span data-i18n="overlay.timer">Geri sayım</span></label>
+          <label><input type="checkbox" data-overlay-item="count"> <span data-i18n="overlay.count">Katılımcı sayısı</span></label>
+          <label><input type="checkbox" data-overlay-item="participants"> <span data-i18n="overlay.participants">Katılımcı listesi</span></label>
+          <label><input type="checkbox" data-overlay-item="winners"> <span data-i18n="overlay.winners">Kazananlar</span></label>
+          <label><input type="checkbox" data-overlay-item="gift"> <span data-i18n="overlay.gift">Hediye animasyonları</span></label>
+        </div>
+        <h3 data-i18n="overlay.giftSetup">Hediye animasyonu eşleştir</h3>
+        <p class="note" data-i18n="overlay.giftHelp">Hediye adını TikTok'ta göründüğü gibi yazıp GIF, PNG veya WebP seçin. Eşleşmeyen hediyeler varsayılan animasyonla gösterilir.</p>
+        <div class="overlay-row">
+          <input id="overlayGiftName" type="text" maxlength="100" data-i18n-placeholder="overlay.giftName" placeholder="Hediye adı (ör. Rose)">
+          <button id="overlayImport" class="ghost" data-i18n="overlay.import">Görsel seç</button>
+          <button id="overlayTest" class="ghost" data-i18n="overlay.test">Test et</button>
+        </div>
+        <div id="overlayMappings"></div>
+        <h3 data-i18n="overlay.tickers">Kayar yazılar</h3>
+        <div class="overlay-row">
+          <input id="tickerText" type="text" maxlength="300" data-i18n-placeholder="overlay.tickerText" placeholder="Kayar yazı ({gönderen})">
+          <input id="tickerGift" type="text" maxlength="100" data-i18n-placeholder="overlay.tickerGift" placeholder="Tetikleyen hediye (isteğe bağlı)">
+          <label><span data-i18n="overlay.speed">Hız</span> <input id="tickerSpeed" type="number" min="20" max="300" value="80"></label>
+          <button id="tickerAdd" class="primary" data-i18n="overlay.addTicker">+ Kayar yazı ekle</button>
+        </div>
+        <p class="note" data-i18n="overlay.tickerHint">Önce ve sonra için görselleri yukarıdaki hediye animasyonu bölümünden ekleyin. Test düğmesinin iki yanındaki kutularla oynatma sırasını seçin.</p>
+        <div id="tickerList"></div>
+        <p id="overlayStatus" role="status" class="note"></p>
+      </div>
+    </section>
     <section class="tab-panel" id="tab-about">
       <div class="settings-wrap about-wrap">
         <div class="tab-col">
@@ -466,5 +563,6 @@
   </main>
 
   <script type="module" src="app.js"></script>
+  <script type="module" src="overlay-controls.js"></script>
 </body>
 </html>
