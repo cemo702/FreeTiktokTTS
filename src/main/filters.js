@@ -451,7 +451,7 @@ export function evaluateComment(comment, settings = {}, state = {}) {
   const allowed = (settings.allowedUsers || []).map((u) => String(u).toLowerCase());
   if (settings.whitelistOnly && allowed.length && user && !allowed.includes(user)) return deny('beyaz-liste-disi');
 
-  if (settings.ignoreOwn && settings.ownUserId && user === String(settings.ownUserId).toLowerCase()) {
+  if (settings.ignoreOwn && (comment.isOwner || (settings.ownUserId && user === String(settings.ownUserId).toLowerCase()))) {
     return deny('kendi-yorumum');
   }
 

@@ -168,6 +168,7 @@ export class Pipeline extends EventEmitter {
         : Math.round(prev * 0.7 + this.stats.lastSynthMs * 0.3);
     }
     this.emit('speech-audio', {
+      platform: item.meta?.platform,
       queueId: item.id,
       pcm: result.pcm,
       sampleRate,
@@ -208,6 +209,7 @@ export class Pipeline extends EventEmitter {
 
     const record = {
       id: comment.id,
+      platform: comment.platform,
       userId: comment.userId,
       userName: comment.userName,
       text: comment.text,
@@ -240,7 +242,7 @@ export class Pipeline extends EventEmitter {
       userName: comment.userName,
       priority,
       beep: result.beep,
-      meta: { commentId: comment.id, receivedAt: record.at, profanity: result.profanity }
+      meta: { platform: record.platform, commentId: comment.id, receivedAt: record.at, profanity: result.profanity }
     });
 
     this.stats.dropped = this.queue.dropped;
@@ -269,6 +271,22 @@ export class Pipeline extends EventEmitter {
     this.current = null;
     this.stats.skipped += 1;
     return true;
+  }
+
+  /** One stream ended. Leave the other stream, pause state and audio timing intact. */
+  clearPlatform(platform) {
+    const matches = item => item?.meta?.platform === platform;
+    const before = this.queue.length;
+    this.queue.items = this.queue.items.filter(item => !matches(item));
+    if (matches(this.prefetched?.item)) this.prefetched = null;
+    if (matches(this.heldAudio?.item)) this.heldAudio = null;
+    if (matches(this.lastAudio?.item)) this.lastAudio = null;
+    if (matches(this.current?.item)) {
+      this.current.cancelled = true;
+      this.current = null;
+    }
+    this.emit('queue-cleared', { platform, removed: before - this.queue.length });
+    this.#pump();
   }
 
   clearQueue() {
@@ -356,6 +374,7 @@ export class Pipeline extends EventEmitter {
           : Math.round(prev * 0.7 + this.stats.lastSynthMs * 0.3);
       }
       this.emit('speech-audio', {
+        platform: item.meta?.platform,
         queueId: item.id,
         pcm: result.pcm,
         sampleRate,

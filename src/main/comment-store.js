@@ -54,6 +54,7 @@ export class CommentStore {
     if (!this.enabled) return false;
     const safe = {
       id: String(record?.id ?? ''),
+      platform: record?.platform,
       userId: String(record?.userId ?? ''),
       userName: String(record?.userName ?? ''),
       text: String(record?.text ?? ''),

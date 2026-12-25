@@ -10,6 +10,10 @@ import { DEFAULT_PROFANITY_WORDS } from './filters.js';
 export const DEFAULTS = {
   // TikTok
   username: '',
+  tiktokEnabled: false,
+  youtubeEnabled: false,
+  youtubeHandle: '@gamejam_702',
+  youtubeKeyEncrypted: '',
   ownUserId: '',
   autoStart: true,
   autoReconnect: true,
@@ -102,7 +106,7 @@ const NUMERIC = {
 const BOOLEANS = [
   'autoReconnect', 'readGifts', 'enabled', 'speakUsername', 'blockProfanityUsers',
   'whitelistOnly', 'ignoreOwn', 'readShortComments', 'onlyTurkish', 'profanityFilterEnabled',
-  'autoStart', 'queueAll', 'englishRouting', 'keepBothEngines', 'historyEnabled',
+  'autoStart', 'tiktokEnabled', 'youtubeEnabled', 'queueAll', 'englishRouting', 'keepBothEngines', 'historyEnabled',
   'giveawayAnnounce'
 ];
 const ARRAYS = ['profanityWords', 'regexRules', 'blockedUsers', 'allowedUsers', 'giftWords'];
@@ -124,6 +128,8 @@ function clamp(value, [min, max]) {
 export function normalizeSettings(raw) {
   const out = structuredClone(DEFAULTS);
   if (!raw || typeof raw !== 'object') return out;
+  // Existing profiles used the saved TikTok name for auto-start.
+  if (raw.tiktokEnabled === undefined && raw.username) out.tiktokEnabled = true;
   for (const [key, value] of Object.entries(raw)) {
     if (!(key in DEFAULTS)) continue;
     if (NUMERIC[key]) {
